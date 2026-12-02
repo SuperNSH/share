@@ -12,7 +12,7 @@ In the app's directory:
 nsh add nsh-share
 ```
 
-Needs NSH 0.7.1 or later.
+Needs NSH 0.8.0 or later.
 
 TSX imports `nsh-share`, with `nsh-share/rust` and `nsh-share/memory` alongside it.
 
