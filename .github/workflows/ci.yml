@@ -1,8 +1,5 @@
 name: CI
 
-# Every compile and test runs here, on GitHub's runners, never on a developer's machine.
-# kache caches compiler outputs in GitHub's Actions cache; only master saves to it.
-
 on:
   push:
     branches: [master]
@@ -25,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: rustfmt
@@ -41,12 +38,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: clippy
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -54,21 +51,18 @@ jobs:
           cache-key-prefix: kache-rust-${{ matrix.os }}
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
-      # No Linux packages: the Linux bridge is a process-spawn fallback, not D-Bus.
       - run: cargo clippy -p nsh-share --all-targets -- -D warnings
       - run: cargo test -p nsh-share --all-targets
 
-  # What publish.yml uploads, packaged, built from the package, and installed with `nsh add`.
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
       - run: scripts/publish-crates.sh verify
-      # Only for a crate with #[native_module]; the NSH releases up to 0.6.1 have no `nsh add`.
       - name: Install NSH v0.8.0
         env:
           NSH_VERSION: v0.8.0
@@ -91,13 +85,13 @@ jobs:
           - { os: ubuntu-latest, target: aarch64-linux-android }
           - { os: ubuntu-latest, target: wasm32-unknown-unknown }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: clippy
           targets: ${{ matrix.target }}
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -112,15 +106,13 @@ jobs:
           echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
-      # Without --all-targets, as in biometrics: the test-only dev-dependencies are not exercised
-      # on cross targets.
       - run: cargo clippy -p nsh-share --target ${{ matrix.target }} -- -D warnings
 
   typescript:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install NSH
         env:
           NSH_VERSION: v0.8.0

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Primes the repo's cargo cache with the dependency tree every gate compiles, so the first area gate is incremental, and proves nsh-core 0.6.0 resolves before any area starts.
 set -e
 ROOT=/Users/hmziq/fo/nsh-share
 command -v nsh >/dev/null || { echo "nsh CLI not found" >&2; exit 1; }

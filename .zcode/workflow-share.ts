@@ -1,25 +1,12 @@
-// Fresh workflow script for one run: nsh-share — a Rust crate and a TypeScript package
-// (laid out like .refs/biometrics) for outbound share and inbound receive.
-//
-// Per-area chain, all inside one fan-out: implement -> [gate -> audit -> fix]* until the
-// gate is clean AND the auditor reports zero findings, capped at 3 rounds (the brief:
-// GLM-5.3 Max everywhere, 3 audit rounds per area, honest report if a cap hits).
-// STEP 0 (clones + cargo cache warm) runs serially before the fan-out.
-// The join runs the brief's four whole-tree gates once, with one fix round.
-// No commits, no pushes, no branches: areas edit the current checkout directly.
-
 const MODELS = {
-  // The brief pins GLM-5.3 Max for every implementer AND every audit/check phase.
   pro: model("account:zai-individual-coding-plan/GLM-5.3$high"),
-  // Only a vision-capable capture interpreter would run flash; this run has no UI capture.
   flash: model("account:zai-individual-coding-plan/GLM-5.3-Flash$high"),
 };
 
 const ROOT = "/Users/hmziq/fo/nsh-share";
 const KIT = "/Users/hmziq/ZCodeProject/ai/harness/zcode/agents";
-const AUDIT_ROUNDS = 3; // brief: until zero issues or the cap
+const AUDIT_ROUNDS = 3;
 
-// Whole-file specialist bodies load at run time; the script never carries a copy.
 async function specialist(name: string, fallback: string): Promise<string> {
   const adapter =
     `You are the ${name} specialist for one area of a parallel workflow. ` +
@@ -30,7 +17,6 @@ async function specialist(name: string, fallback: string): Promise<string> {
       const raw = await files.read(p);
       return adapter + raw.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
     } catch {
-      /* try the next source */
     }
   }
   return fallback;
@@ -44,10 +30,6 @@ artifact.board("areas", {
   status: "phase",
   columns: ["implementing", "gating", "auditing", "fixing", "done", "failed"],
 });
-
-// ---------------------------------------------------------------------------
-// The predetermined API contract every coding area codes against.
-// ---------------------------------------------------------------------------
 
 const CONTRACT = `
 Predetermined API contract (every area codes against exactly these names; nobody renames anything):
@@ -93,11 +75,6 @@ Canonical edge cases (docs/goals.md documents each with the same name; the tests
 
 const FOOTER =
   "Work directly in the current checkout at /Users/hmziq/fo/nsh-share — no branches, no worktrees, no commits, no pushes, no git commands at all — and do not run whole-tree test suites beyond your own scoped gate; finish your piece and report. Report with: done (boolean), summary (a short honest paragraph: what landed, what you could not verify), blockers (optional array).";
-
-// ---------------------------------------------------------------------------
-// Area definitions. Chains: docs is implement -> audit; every other area is
-// implement -> [gate -> audit -> fix]* bounded by AUDIT_ROUNDS.
-// ---------------------------------------------------------------------------
 
 interface GateSpec {
   label: string;
@@ -360,10 +337,6 @@ ${FOOTER}`,
   },
 ];
 
-// ---------------------------------------------------------------------------
-// The audit ask and the fix ask.
-// ---------------------------------------------------------------------------
-
 function auditAsk(a: AreaDef, gateFailure: string): string {
   const gatePart = gateFailure
     ? `The area's scoped gate FAILED with this output (tail):\n${gateFailure}\nTreat the gate failure as a finding: name the file and the fix.`
@@ -388,10 +361,6 @@ function fixAsk(a: AreaDef, findings: string[], gateFailure: string): string {
     .map((f, i) => `${i + 1}. ${f}`)
     .join("\n")}\n\n${gatePart}\nChange only files you own; never touch sibling areas' files (if a finding demands that, say so in blockers instead). Keep AGENTS.md house rules. Then report with: done (boolean), summary (what you changed, honestly), blockers (optional).`;
 }
-
-// ---------------------------------------------------------------------------
-// Step 0 (serial), then the fan-out.
-// ---------------------------------------------------------------------------
 
 phase("Step 0: verify the cloned references and warm the cargo cache; then each area runs its own chain in parallel");
 
@@ -498,10 +467,6 @@ const areaResults = await Promise.all(
   }),
 );
 
-// ---------------------------------------------------------------------------
-// The join: the brief's four whole-tree gates, once, over every area's work.
-// ---------------------------------------------------------------------------
-
 phase("Whole-tree gates at the join: fmt, clippy, cargo test, nsh check + nsh test");
 
 const JOIN_GATES: { label: string; args: string[] }[] = [
@@ -555,10 +520,6 @@ if (failedJoin.length > 0) {
   finalGate = stillRed.length === 0 ? "pass-after-fix" : "failed";
   finalDetail = reruns.join("; ");
 }
-
-// ---------------------------------------------------------------------------
-// Final return.
-// ---------------------------------------------------------------------------
 
 const failed = areaResults.filter((r) => r.status === "failed");
 const unconverged = areaResults.filter((r) => r.status === "unconverged");

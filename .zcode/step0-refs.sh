@@ -1,5 +1,4 @@
 #!/bin/sh
-# STEP 0 of the nsh-share workflow: the references every area reads. Idempotent; exits non-zero if any clone is missing.
 set -e
 cd /Users/hmziq/fo/nsh-share
 mkdir -p .refs
