@@ -1,4 +1,3 @@
-/** The codes a share rejection carries. Apps match on `code`. */
 export type ShareErrorCode =
   | "ERR_SHARE_NOT_AVAILABLE"
   | "ERR_SHARE_INVALID_ARGUMENT"
@@ -7,7 +6,6 @@ export type ShareErrorCode =
   | "ERR_SHARE_FILE_NOT_FOUND"
   | "ERR_SHARE_BACKEND";
 
-/** Same wording as the Rust crate's messages. None holds the reason text. */
 const MESSAGES: Record<ShareErrorCode, string> = {
   ERR_SHARE_NOT_AVAILABLE: "No share sheet is available on this device.",
   ERR_SHARE_INVALID_ARGUMENT: "Give the share a text, a URI or files, and plain file paths, not URIs.",
@@ -19,7 +17,6 @@ const MESSAGES: Record<ShareErrorCode, string> = {
 
 const KNOWN = new Set<string>(Object.keys(MESSAGES));
 
-/** A rejection of the share API. `code` is the stable name; the message says what to do. */
 export class ShareError extends Error {
   readonly code: ShareErrorCode;
 
@@ -30,16 +27,10 @@ export class ShareError extends Error {
   }
 }
 
-/** The error for a known code. */
 export function shareError(code: ShareErrorCode): ShareError {
   return new ShareError(code);
 }
 
-/**
- * Turns whatever the native side or a host threw into a coded `ShareError`. A host's rejection
- * carries `ERR_NSH_HOST_ERROR`, and its message starts with the code, as
- * `ERR_SHARE_IN_PROGRESS: text`. Anything unknown is a backend failure.
- */
 export function asShareError(error: unknown): ShareError {
   if (error instanceof ShareError) return error;
   const raw = (error ?? {}) as { code?: unknown; message?: unknown };

@@ -1,7 +1,3 @@
-//! A target with no share backend: nothing is available, and no sheet can be shown. Unlike the
-//! bridge modules this one is compiled under `cfg(test)` on every target, so its contract is
-//! unit-tested on every runner; `mod.rs` wires it in only where no real backend exists.
-
 use std::future::ready;
 
 use crate::{

@@ -1,7 +1,6 @@
 import { expect, test } from "nsh/test";
 import { ReceiveSharingIntent, memoryBackend, type SharedMedia } from "../src";
 
-/** Lets a settled promise's continuations run, so an unresolved one stays provably pending. */
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
 }
@@ -11,13 +10,11 @@ function image(path: string): SharedMedia {
 }
 
 test("cold_start_send_vs_main", async () => {
-  // The real launch-intent read is the Apple and Android bridges'; CI's cross-check compiles them.
   const backend = memoryBackend({ initialMedia: [image("/cache/inbox/photo.png")] });
   const intent = new ReceiveSharingIntent({ backend });
   const sent = await intent.getInitialMedia();
   expect(sent).toEqual([image("/cache/inbox/photo.png")]);
 
-  // A MAIN launch or a plain iOS launch starts with nothing, and never an error.
   const plain = new ReceiveSharingIntent({ backend: memoryBackend() });
   expect(await plain.getInitialMedia()).toEqual([]);
 });
@@ -40,11 +37,9 @@ test("reset_clears_initial_media", async () => {
   const intent = new ReceiveSharingIntent({ backend });
   expect((await intent.getInitialMedia()).length).toBe(1);
 
-  // Reset empties what a cold start delivered; a later read starts from nothing.
   intent.reset();
   expect(await intent.getInitialMedia()).toEqual([]);
 
-  // Reset never resolves a waiting receive; only the backend's answer does.
   const waiting = intent.receive();
   let settled = false;
   void waiting.then(
@@ -70,7 +65,6 @@ test("a media error reaches the caller with its code", async () => {
   expect(backend.deliverMedia("ERR_SHARE_BACKEND")).toBe(true);
   await expect(call).rejects.toMatchObject({ code: "ERR_SHARE_BACKEND" });
 
-  // The answer freed the waiter: the next receive listens again.
   const next = intent.receive();
   expect(backend.listensStarted()).toBe(2);
   backend.deliverMedia(image("/cache/inbox/after.png"));

@@ -18,8 +18,6 @@ nsh-core = "0.8.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
 
-# Apple: UIKit's activity sheet on iOS, NSSharingServicePicker on macOS, over the objc2 0.6
-# generation biometrics pins. UIKit links only on iOS builds, AppKit only on macOS builds.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 block2 = "0.6.2"
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
@@ -28,23 +26,18 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder", "NSSharingService", "NSView", "NSWindow"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDevice", "UIPopoverPresentationController", "UIPresentationController", "UIScene", "UIResponder", "UIViewController", "UIView", "UIWindow", "UIWindowScene", "block2", "objc2-core-foundation"] }
 
-# Android: the chooser and the launching intent over JNI; ndk-context carries the VM and the
-# activity context.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 ndk-context = "0.1.1"
 
-# Web: navigator.share, its promise plumbing, and the DOM types the anchor fallbacks click.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Document", "Element", "File", "FilePropertyBag", "HtmlAnchorElement", "HtmlElement", "Navigator", "Node", "Response", "ShareData", "Window"] }
 
-# Windows: the share sheet through DataTransferManager, shown for the foreground window.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = ["ApplicationModel_DataTransfer", "Foundation", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-# IIterable::from stages the storage files; join parks the session thread on staging.
 windows-collections = { version = "0.3.2", features = ["std"] }
 
 [dev-dependencies]

@@ -1,8 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { memoryBackend, Share, ShareError } from "./src";
 
-/** The demo runs on a memory backend, so the entry never calls the native module; the press
- * delivers the sheet's answer itself, so the one operation always resolves. */
 const backend = memoryBackend();
 const share = new Share({ backend });
 
@@ -18,7 +16,6 @@ function shareText() {
     (result) => message.set(`share ${result.status}`),
     (error: unknown) => message.set(codeOf(error)),
   );
-  // No system answers a memory backend, so the press plays the system: a dismissal, once.
   backend.deliverShare({ raw: "", status: "dismissed" });
 }
 

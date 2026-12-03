@@ -1,9 +1,3 @@
-//! Apple: `UIActivityViewController` on iOS, `NSSharingServicePicker` on macOS. Inbound items
-//! arrive through the App Group container the app's own share-extension target writes; the
-//! extension is app-side wiring, this bridge only reads it. The payload form is this bridge's
-//! own contract — a property-list array of dictionaries, not receive_sharing_intent's JSON —
-//! see the keys below for what the extension must write.
-
 use std::{
     collections::HashSet,
     future::ready,
@@ -71,10 +65,7 @@ use crate::{
 
 pub(crate) struct NativeBackend;
 
-/// Runs `work` on the main thread, without waiting for it. UIKit and AppKit sheets are
-/// main-thread-only; nothing here parks a thread for their answers.
 fn fire_on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
-    // Blocks can be invoked more than once, so the once-only payload rides in a Mutex<Option>.
     let work = Mutex::new(Some(work));
     let block: RcBlock<dyn Fn()> = RcBlock::new(move || {
         let work = work.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -89,8 +80,6 @@ fn fire_on_main(work: impl FnOnce(MainThreadMarker) + Send + 'static) {
     }
 }
 
-/// The rect a popover anchors to. On iPad a missing anchor is refused: the system throws, and
-/// presenting the sheet without one crashes the app.
 #[cfg(any(target_os = "ios", test))]
 fn anchor(origin: Option<Rect>, pad: bool) -> Result<Rect, ShareError> {
     if pad {
@@ -100,9 +89,6 @@ fn anchor(origin: Option<Rect>, pad: bool) -> Result<Rect, ShareError> {
     }
 }
 
-/// The sourceRect a popover anchors with, in the presenter view's own coordinates — share_plus
-/// converts window coordinates first, which this bridge leaves to the caller's own space.
-/// A zero-sized anchor is coerced to the centered 2x2 rect the reference falls back to.
 #[cfg(any(target_os = "ios", test))]
 fn source_rect(origin: Rect, bounds: Rect) -> Rect {
     if origin.width > 0.0 && origin.height > 0.0 {
@@ -116,7 +102,6 @@ fn source_rect(origin: Rect, bounds: Rect) -> Rect {
     }
 }
 
-/// The email subject the sheet carries; `share_plus` lets the title stand in for it.
 fn share_subject(params: &ShareParams) -> Option<String> {
     params
         .title
@@ -127,7 +112,6 @@ fn share_subject(params: &ShareParams) -> Option<String> {
 
 static STAGING: AtomicU64 = AtomicU64::new(0);
 
-/// A staging failure: a missing source is `FileNotFound`, anything else carries the OS's errno.
 fn stage_error(error: std::io::Error) -> ShareError {
     if error.kind() == std::io::ErrorKind::NotFound {
         return ShareError::new(ErrorKind::FileNotFound);
@@ -136,7 +120,6 @@ fn stage_error(error: std::io::Error) -> ShareError {
     ShareError::new(ErrorKind::Backend).with_status(status)
 }
 
-/// The name the sheet shows: the caller's override when given, else the source's own.
 fn staged_name(path: &str, name_override: Option<&str>) -> String {
     let override_name = name_override.unwrap_or_default().trim();
     if !override_name.is_empty() {
@@ -149,7 +132,6 @@ fn staged_name(path: &str, name_override: Option<&str>) -> String {
         .unwrap_or_else(|| "shared".to_owned())
 }
 
-/// Keeps two staged files from overwriting each other when their names collide.
 fn unique_name(name: String, used: &mut HashSet<String>) -> String {
     let mut candidate = name.clone();
     let mut attempt = 1;
@@ -161,9 +143,6 @@ fn unique_name(name: String, used: &mut HashSet<String>) -> String {
     candidate
 }
 
-/// Copies each listed file into a fresh temp directory under the name the sheet shows, so the
-/// overrides apply and the system reads one stable copy. Apple shares files as file URLs, and
-/// nothing deletes the staged copies: a target like AirDrop may still be reading them.
 fn stage(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
     if params.files.is_empty() {
         return Ok(Vec::new());
@@ -192,8 +171,6 @@ fn stage(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
     Ok(staged)
 }
 
-/// The item list the sheet shares: the text, the URI, then each staged file as a file URL.
-/// An unparseable URI contributes nothing, so a share of only that can end up with no items.
 fn share_items(params: &ShareParams, staged: &[PathBuf]) -> Retained<NSMutableArray> {
     let items = NSMutableArray::new();
     if let Some(text) = params.text.as_deref().filter(|t| !t.is_empty()) {
@@ -217,8 +194,6 @@ fn share_items(params: &ShareParams, staged: &[PathBuf]) -> Retained<NSMutableAr
     items
 }
 
-/// Refuses an empty item list: both Apple sheets abort the process on one, which would leave
-/// `done` uncalled — the guard turns that into a coded answer before any sheet exists.
 fn refuse_empty(count: usize) -> Result<(), ShareError> {
     if count == 0 {
         Err(ShareError::new(ErrorKind::InvalidArgument))
@@ -227,12 +202,6 @@ fn refuse_empty(count: usize) -> Result<(), ShareError> {
     }
 }
 
-// This bridge's handoff contract, deliberately not receive_sharing_intent's payload: the suite
-// and key names are that reference's, but where its extension writes JSON-encoded Data, an
-// extension written against this crate must store a property-list array of dictionaries under
-// MEDIA_KEY, with the fields "path", "type" (image/video/text/file/url), "mimeType",
-// "thumbnail", "duration" (ms) and "message"; MESSAGE_KEY holds any text the sender typed. The
-// extension then opens the host app, which activates and reads the container here.
 #[cfg(target_os = "ios")]
 const GROUP_ID_KEY: &str = "AppGroupId";
 #[cfg(target_os = "ios")]
@@ -240,8 +209,6 @@ const MEDIA_KEY: &str = "ShareKey";
 #[cfg(target_os = "ios")]
 const MESSAGE_KEY: &str = "ShareMessageKey";
 
-/// One dictionary of the handoff payload as the Rust API hands it out. An entry without a path
-/// is skipped, the way the reference compacts its decoded list.
 #[cfg(any(target_os = "ios", test))]
 fn shared_media(entry: &NSDictionary, message: Option<&str>) -> Option<SharedMedia> {
     let path = entry_str(entry, "path").filter(|p| !p.is_empty())?;
@@ -257,7 +224,6 @@ fn shared_media(entry: &NSDictionary, message: Option<&str>) -> Option<SharedMed
     })
 }
 
-/// The kind an entry names, as receive_sharing_intent spells them; an unknown kind is a file.
 #[cfg(any(target_os = "ios", test))]
 fn media_kind(value: &str) -> SharedMediaType {
     match value {
@@ -269,7 +235,6 @@ fn media_kind(value: &str) -> SharedMediaType {
     }
 }
 
-/// A string field of an entry, read through the untyped dictionary the container gives.
 #[cfg(any(target_os = "ios", test))]
 fn entry_str(entry: &NSDictionary, key: &str) -> Option<String> {
     // SAFETY: every object is a valid AnyObject; objc2 documents this exact cast as safe.
@@ -279,7 +244,6 @@ fn entry_str(entry: &NSDictionary, key: &str) -> Option<String> {
         .and_then(|value| value.downcast_ref::<NSString>().map(|s| s.to_string()))
 }
 
-/// A number field of an entry, the video duration in milliseconds.
 #[cfg(any(target_os = "ios", test))]
 fn entry_u64(entry: &NSDictionary, key: &str) -> Option<u64> {
     // SAFETY: every object is a valid AnyObject; objc2 documents this exact cast as safe.
@@ -291,8 +255,6 @@ fn entry_u64(entry: &NSDictionary, key: &str) -> Option<u64> {
     })
 }
 
-/// The handoff container the share extension writes: the suite the Info.plist names, or the
-/// default group under the bundle id. No suite means no extension wired, a plain launch.
 #[cfg(target_os = "ios")]
 fn handoff_defaults() -> Option<Retained<NSUserDefaults>> {
     let bundle = NSBundle::mainBundle();
@@ -303,7 +265,6 @@ fn handoff_defaults() -> Option<Retained<NSUserDefaults>> {
     NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&NSString::from_str(&group)))
 }
 
-/// Reads the container once, then consumes it, so a later plain launch reads empty.
 #[cfg(target_os = "ios")]
 fn read_handoff() -> Vec<SharedMedia> {
     let Some(defaults) = handoff_defaults() else {
@@ -315,7 +276,6 @@ fn read_handoff() -> Vec<SharedMedia> {
     media
 }
 
-/// The payload as it stands in the container: an array of dictionaries, or nothing.
 #[cfg(target_os = "ios")]
 fn handoff_payload(defaults: &NSUserDefaults) -> Vec<SharedMedia> {
     let Some(raw) = defaults.objectForKey(&NSString::from_str(MEDIA_KEY)) else {
@@ -337,7 +297,6 @@ fn handoff_payload(defaults: &NSUserDefaults) -> Vec<SharedMedia> {
         .collect()
 }
 
-/// The listen state: items waiting for a waiter, the one waiter, and the activation observer.
 #[cfg(target_os = "ios")]
 struct Inbound {
     queue: VecDeque<SharedMedia>,
@@ -352,8 +311,6 @@ static INBOUND: Mutex<Inbound> = Mutex::new(Inbound {
     observer: None,
 });
 
-/// The center's observation handle. Removing an observation from any thread is supported, so
-/// carrying the pointer between threads is all this wrapper does.
 #[cfg(target_os = "ios")]
 struct Observer(Retained<objc2::runtime::ProtocolObject<dyn NSObjectProtocol>>);
 
@@ -366,9 +323,6 @@ fn inbound() -> std::sync::MutexGuard<'static, Inbound> {
     INBOUND.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Registers the activation observation: the extension writes the container, then opens the
-/// host, which activates — that activation is the moment the handoff becomes readable. Returns
-/// the observation handle; the caller stores it under the inbound lock it already holds.
 #[cfg(target_os = "ios")]
 fn register_activation() -> Retained<objc2::runtime::ProtocolObject<dyn NSObjectProtocol>> {
     let block: RcBlock<dyn Fn(std::ptr::NonNull<NSNotification>)> =
@@ -398,8 +352,6 @@ fn register_activation() -> Retained<objc2::runtime::ProtocolObject<dyn NSObject
 
 #[cfg(target_os = "ios")]
 fn start_listen_ios(done: MediaDone) -> Result<(), ShareError> {
-    // One lock hold covers the check and the store, so two direct Backend callers cannot each
-    // register an observer and leak the first token.
     let mut inbound = inbound();
     if inbound.observer.is_none() {
         let token = register_activation();
@@ -427,15 +379,11 @@ fn stop_listen_ios() {
         // SAFETY: the handle is the center's own, for exactly the block this bridge registered.
         unsafe { NSNotificationCenter::defaultCenter().removeObserver(token.0.as_ref()) };
     }
-    // With the observer gone no activation can ever deliver, so a pending waiter is answered
-    // now — the take keeps exactly-once, and the coded error frees the facade's gate instead
-    // of leaving it busy for the life of the process.
     if let Some(waiter) = waiter {
         waiter(Err(ShareError::new(ErrorKind::Backend)));
     }
 }
 
-/// The key scene's root controller, without walking anything presented over it.
 #[cfg(target_os = "ios")]
 fn root_view_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewController>> {
     let app = UIApplication::sharedApplication(mtm);
@@ -453,7 +401,6 @@ fn root_view_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewControll
     None
 }
 
-/// Walks the presented chain to the topmost controller, which the activity sheet presents from.
 #[cfg(target_os = "ios")]
 fn top_of(root: Retained<UIViewController>) -> Retained<UIViewController> {
     let mut top = root;
@@ -463,8 +410,6 @@ fn top_of(root: Retained<UIViewController>) -> Retained<UIViewController> {
     top
 }
 
-/// Whether every controller of the chain is clear of a transition: `presentViewController` is a
-/// documented no-op while a presentation or dismissal is still in flight.
 #[cfg(target_os = "ios")]
 fn chain_settled(root: &Retained<UIViewController>) -> bool {
     let mut current = Retained::clone(root);
@@ -479,8 +424,6 @@ fn chain_settled(root: &Retained<UIViewController>) -> bool {
     }
 }
 
-/// Best-effort dismissal: find the activity sheet in the presented chain and tear it down; its
-/// own completion handler answers `Dismissed` through `done`.
 #[cfg(target_os = "ios")]
 fn dismiss_activity(mtm: MainThreadMarker) {
     let Some(mut current) = root_view_controller(mtm) else {
@@ -495,13 +438,6 @@ fn dismiss_activity(mtm: MainThreadMarker) {
     }
 }
 
-/// The system's answer to one sheet: an error carries the framework's code, a completion is
-/// `Success`, and everything else is a dismissal, which is not a failure.
-///
-/// # Safety
-///
-/// UIKit's completion contract: `activity` and `error` are each null or a valid object for the
-/// duration of this one call, which runs on the main thread; each pointer is read at most once.
 #[cfg(target_os = "ios")]
 unsafe fn activity_answer(
     activity: *mut UIActivityType,
@@ -546,8 +482,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
         done(Err(ShareError::new(ErrorKind::NotAvailable)));
         return;
     };
-    // Presenting while the chain is mid-transition is a documented no-op whose completion never
-    // fires, which would leave `done` uncalled; the chain is checked and refused instead.
     if !chain_settled(&root) {
         done(Err(ShareError::new(ErrorKind::NotAvailable)));
         return;
@@ -567,9 +501,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
         )
     };
     if let Some(subject) = share_subject(params)
-        // share_plus reaches the sheet's private subject through public KVC; mail reads it. A
-        // future iOS without that private setter would raise on the KVC call and abort with
-        // `done` uncalled, so the setter is probed first and the subject simply dropped.
         && sheet.respondsToSelector(sel!(setSubject:))
     {
         // SAFETY: every object is a valid AnyObject; objc2 documents this exact cast as safe.
@@ -577,7 +508,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
             unsafe { Retained::cast_unchecked::<AnyObject>(NSString::from_str(&subject)) };
         let key = NSString::from_str("subject");
         // SAFETY: setValue:forKey: on a valid object with a constant key and an NSString value;
-        // the setSubject: selector it needs was just probed to exist.
         let _: () = unsafe { msg_send![&*sheet, setValue: Some(&*subject), forKey: &*key] };
     }
     if pad {
@@ -600,7 +530,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
                 ));
             }
             _ => {
-                // An iPad popover without an anchor throws when presented; refuse instead.
                 done(Err(ShareError::new(ErrorKind::NotAvailable)));
                 return;
             }
@@ -618,21 +547,17 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
                     return;
                 };
                 // SAFETY: UIKit's completion passes null-or-valid pointers, once, on the main
-                // thread — the contract activity_answer's own # Safety section states.
                 done(unsafe { activity_answer(activity, completed, error) });
             },
         );
     // SAFETY: the pointer is our RcBlock and stays alive across the call; the sheet copies the
-    // block, and the system calls it once, on the main thread.
     unsafe {
         let handler = (&*handler as *const block2::Block<_>).cast_mut();
         sheet.setCompletionWithItemsHandler(handler);
     }
-    // A Retained only derefs one class level, so the sheet crosses to its superclass by hand.
     presenter.presentViewController_animated_completion(sheet.as_super(), true, None);
 }
 
-/// The picker delegate's own state, kept alive through the sheet slot until the user chooses.
 #[cfg(target_os = "macos")]
 struct Ivars {
     subject: Option<String>,
@@ -640,8 +565,6 @@ struct Ivars {
     done: RefCell<Option<ShareDone>>,
 }
 
-// The picker's delegate: it sets the email subject on the chosen service and answers `done`
-// once, when the user chooses one or dismisses the picker.
 #[cfg(target_os = "macos")]
 define_class!(
     #[unsafe(super(NSObject))]
@@ -658,7 +581,6 @@ define_class!(
                     raw: service.title().to_string(),
                     status: ShareResultStatus::Success,
                 }),
-                // A nil service is the dismissal: nothing was shared, nothing failed.
                 None => Ok(ShareResult {
                     raw: String::new(),
                     status: ShareResultStatus::Dismissed,
@@ -677,7 +599,6 @@ define_class!(
             }
         }
 
-        // The protocol's MainThreadMarker parameter is left to the macro, not written here.
         #[unsafe(method_id(sharingServicePicker:delegateForSharingService:))]
         fn delegate_for(
             &self,
@@ -687,15 +608,12 @@ define_class!(
             if let Some(subject) = self.ivars().subject.as_deref() {
                 service.setSubject(Some(&NSString::from_str(subject)));
             }
-            // The reference hands back the service's own delegate; nil is fine here, since
-            // setting the subject is this hook's whole job for this bridge.
             None
         }
     }
 );
 
 // SAFETY: AppKit calls the delegate only on the main thread, and this bridge touches its ivars
-// only inside main-thread work, so the Send and Sync impls never race anything.
 #[cfg(target_os = "macos")]
 unsafe impl Send for PickerDelegate {}
 
@@ -716,7 +634,6 @@ impl PickerDelegate {
     }
 }
 
-/// The one live sheet, so the picker's weak delegate survives and cancel reaches the picker.
 #[cfg(target_os = "macos")]
 static SHEET: Mutex<Option<Retained<PickerDelegate>>> = Mutex::new(None);
 
@@ -749,8 +666,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     delegate.ivars().picker.replace(Some(picker.clone()));
     *sheet_slot() = Some(delegate);
-    // The rect is in the view's own coordinates; without an origin the picker anchors at the
-    // view's corner, the same default share_plus uses.
     let rect = params.share_position_origin.unwrap_or_default();
     picker.showRelativeToRect_ofView_preferredEdge(
         NSRect::new(
@@ -762,8 +677,6 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
     );
 }
 
-/// Stages and presents the sheet off the caller: staging is file IO, presenting needs the main
-/// thread, and every outcome reaches the caller through `done`, so nothing blocks.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn start_sheet(params: ShareParams, done: ShareDone) -> Result<(), ShareError> {
     std::thread::Builder::new()
@@ -777,9 +690,6 @@ fn start_sheet(params: ShareParams, done: ShareDone) -> Result<(), ShareError> {
 
 impl Backend for NativeBackend {
     fn is_available(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
-        // No main-queue round trip: a host whose executor runs on the main thread would never
-        // service the answer block. The frameworks exist on both targets, and whether a sheet
-        // can show right now is answered at presentation, through `done` as NotAvailable.
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         return Box::pin(ready(Ok(true)));
         #[cfg(not(any(target_os = "ios", target_os = "macos")))]
@@ -787,7 +697,6 @@ impl Backend for NativeBackend {
     }
 
     fn can_receive(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
-        // Receiving is the iOS share-extension handoff; macOS has no inbound surface.
         #[cfg(target_os = "ios")]
         return Box::pin(ready(Ok(true)));
         #[cfg(not(target_os = "ios"))]
@@ -812,7 +721,6 @@ impl Backend for NativeBackend {
             let delegate = sheet_slot().clone();
             if let Some(delegate) = delegate {
                 fire_on_main(move |_mtm| {
-                    // close() answers didChoose(nil), which hands `done` Dismissed.
                     if let Some(picker) = delegate.ivars().picker.borrow().clone() {
                         picker.close();
                     }
@@ -822,7 +730,6 @@ impl Backend for NativeBackend {
     }
 
     fn get_initial_media(&self) -> BackendFuture<'_, Result<Vec<SharedMedia>, ShareError>> {
-        // The cold-start read: the launch handoff if the extension delivered one, else empty.
         #[cfg(target_os = "ios")]
         return Box::pin(ready(Ok(read_handoff())));
         #[cfg(not(target_os = "ios"))]
@@ -857,12 +764,10 @@ mod tests {
             width: 3.0,
             height: 4.0,
         };
-        // On iPad the anchor is not optional: presenting a popover without one crashes.
         let error = anchor(None, true).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
         assert_eq!(error.code(), "ERR_SHARE_INVALID_ARGUMENT");
         assert_eq!(anchor(Some(rect), true).unwrap(), rect);
-        // Everywhere else the origin stays optional and an absent one anchors at zero.
         assert_eq!(
             anchor(None, false).unwrap(),
             Rect {
@@ -879,7 +784,6 @@ mod tests {
     fn staged_files_take_their_override_names() {
         assert_eq!(staged_name("/a/b/photo.png", None), "photo.png");
         assert_eq!(staged_name("/a/b/photo.png", Some("post.png")), "post.png");
-        // A blank override is no override; a nameless source keeps a stable fallback.
         assert_eq!(staged_name("/a/b/photo.png", Some("  ")), "photo.png");
         assert_eq!(staged_name("/", None), "shared");
         let mut used = HashSet::new();
@@ -900,9 +804,6 @@ mod tests {
         );
         assert!(refuse_empty(1).is_ok());
 
-        // The facade lets a uri-only share through, and a URI Foundation cannot parse (a space
-        // in a schemed URL's authority) contributes no item: both Apple sheets abort the process
-        // on an empty list, so the count is what stands between that and a coded answer.
         let bad = ShareParams {
             uri: Some("https://ex ample.com".to_owned()),
             ..Default::default()
@@ -942,7 +843,6 @@ mod tests {
             height: 600.0,
         };
         assert_eq!(source_rect(solid, view), solid);
-        // A zero-sized origin anchors a 2x2 rect at the view's center, as the reference does.
         assert_eq!(
             source_rect(Rect::default(), view),
             Rect {
@@ -952,7 +852,6 @@ mod tests {
                 height: 2.0,
             }
         );
-        // A flat or empty rect is just as unusable, and coerces the same way.
         assert_eq!(
             source_rect(
                 Rect {
@@ -999,7 +898,6 @@ mod tests {
             })
         );
 
-        // An entry with no path key at all is skipped, and an unknown kind is a plain file.
         let typed = NSDictionary::<NSString, AnyObject>::from_slices(&[&*k_type], &[&*kind]);
         // SAFETY: the generic parameters are compile-time fiction over the same object.
         let entry: Retained<NSDictionary> = unsafe { Retained::cast_unchecked(typed) };

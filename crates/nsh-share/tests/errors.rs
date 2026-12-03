@@ -1,5 +1,3 @@
-//! Every kind's stable code, and each one reaching the caller through both error paths.
-
 use std::{future::Future, sync::Arc};
 
 use nsh_share::{
@@ -14,7 +12,6 @@ fn run<F: Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-/// Yields until `ready` holds, so a spawned call has reached its sheet.
 async fn settle(ready: impl Fn() -> bool) {
     for _ in 0..1000 {
         if ready() {

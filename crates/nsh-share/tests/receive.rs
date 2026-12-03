@@ -1,5 +1,3 @@
-//! `ReceiveSharingIntent` through the fake backend: the cold-start read, one waiter at a time, reset.
-
 use std::{future::Future, sync::Arc};
 
 use nsh_share::{
@@ -14,7 +12,6 @@ fn run<F: Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-/// Yields until `ready` holds, so a spawned call has reached its listener.
 async fn settle(ready: impl Fn() -> bool) {
     for _ in 0..1000 {
         if ready() {
@@ -36,7 +33,6 @@ fn image(path: &str) -> SharedMedia {
     }
 }
 
-/// Starts a receive on its own task, and waits until its listener is up.
 async fn start_listen(
     intent: &ReceiveSharingIntent,
     fake: &FakeBackend,
@@ -49,7 +45,6 @@ async fn start_listen(
 
 #[test]
 fn cold_start_send_vs_main() {
-    // The real launch-intent read is the Apple and Android bridges'; CI's cross-check compiles them.
     let fake = FakeBackend::new();
     fake.set_initial_media(vec![image("/cache/inbox/photo.png")]);
     let intent = ReceiveSharingIntent::with_backend(Arc::new(fake.clone()));
@@ -60,7 +55,6 @@ fn cold_start_send_vs_main() {
         assert_eq!(sent[0].kind, SharedMediaType::Image);
         assert_eq!(sent[0].mime_type.as_deref(), Some("image/png"));
 
-        // A MAIN launch or a plain iOS launch starts with nothing, and never an error.
         let plain = ReceiveSharingIntent::with_backend(Arc::new(FakeBackend::new()));
         assert!(plain.get_initial_media().await.unwrap().is_empty());
     });
@@ -92,11 +86,9 @@ fn reset_clears_initial_media() {
     run(async {
         assert_eq!(intent.get_initial_media().await.unwrap().len(), 1);
 
-        // Reset clears what a cold start delivered; a later read starts empty.
         intent.reset();
         assert!(intent.get_initial_media().await.unwrap().is_empty());
 
-        // Reset never resolves a waiting receive; only the backend's answer does.
         let waiting = start_listen(&intent, &fake).await;
         intent.reset();
         assert!(!waiting.is_finished(), "reset must not resolve the wait");

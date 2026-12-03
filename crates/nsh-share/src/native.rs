@@ -1,84 +1,51 @@
-//! The share sheet as TSX sees it: `NativeShare`, a class whose async members reject with a `code`
-//! on failure. Results are plain values; the sheet and the inbound channel stay on the Rust side.
-
 use nsh_core::prelude::*;
 
 use crate::{ReceiveSharingIntent, Rect, Share, ShareError, ShareFile, ShareParams, SharedMedia};
 
-/// The params of one share, from TSX. Unset fields keep the defaults.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeShareParams {
-    /// The title the sheet shows where it takes one.
     pub title: Option<String>,
-    /// The text body of the share.
     pub text: Option<String>,
-    /// The email subject, where the chosen target takes one.
     pub subject: Option<String>,
-    /// A URI to share, such as `https://…` or `mailto:…`.
     pub uri: Option<String>,
-    /// The files to share, by path. Never a URI; stage the file first.
     pub files: Option<Vec<NativeShareFile>>,
-    /// A name per file, renaming it in the sheet.
     pub file_name_overrides: Option<Vec<String>>,
-    /// Where a popover sheet anchors, in screen coordinates.
     pub share_position_origin: Option<NativeRect>,
-    /// A preview thumbnail, as a URI the platform can load.
     pub preview_thumbnail: Option<String>,
-    /// On a target without mail, fall back to a plain share. On unless set.
     pub mail_to_fallback_enabled: Option<bool>,
-    /// On a target without downloads, fall back to a plain share. On unless set.
     pub download_fallback_enabled: Option<bool>,
 }
 
-/// One file of a share, from TSX.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeShareFile {
-    /// The file's path on disk.
     pub path: String,
-    /// The file's MIME type, when the caller knows it better than the extension does.
     pub mime_type: Option<String>,
 }
 
-/// A rectangle in screen coordinates, from TSX.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeRect {
-    /// The left edge.
     pub x: Option<f64>,
-    /// The top edge.
     pub y: Option<f64>,
-    /// How wide the anchor is.
     pub width: Option<f64>,
-    /// How tall the anchor is.
     pub height: Option<f64>,
 }
 
-/// What the system answered about one sheet, for TSX.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeShareResult {
-    /// The platform's own answer, raw: the activity type chosen, the target package, or empty.
     pub raw: String,
-    /// `"success"`, `"dismissed"` or `"unavailable"`.
     pub status: String,
 }
 
-/// One inbound shared item, for TSX.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeSharedMedia {
-    /// Where the platform staged the item, as a plain filesystem path.
     pub path: String,
-    /// A thumbnail of the item, for images and videos.
     pub thumbnail: Option<String>,
-    /// How long the item plays, for audio and video.
     pub duration: Option<u64>,
-    /// `"image"`, `"video"`, `"text"`, `"file"` or `"url"`.
     pub kind: String,
-    /// The item's MIME type, when the sender named one.
     pub mime_type: Option<String>,
-    /// The text the sender wrote, when the share came with one.
     pub message: Option<String>,
 }
 
-/// A share sheet handle. Create one and keep it; every handle shares the platform's sheet gate.
 #[class]
 pub struct NativeShare {
     share: Share,
@@ -87,7 +54,6 @@ pub struct NativeShare {
 
 #[class]
 impl NativeShare {
-    /// The platform's share sheet and inbound channel.
     pub fn new() -> NativeShare {
         NativeShare {
             share: Share::new(),
@@ -95,14 +61,11 @@ impl NativeShare {
         }
     }
 
-    /// Whether the platform can show a share sheet here.
     pub async fn is_available(this: Instance<Self>) -> Result<bool, JsError> {
         let share = this.with(|native| native.share.clone());
         share.is_available().await.map_err(into_js)
     }
 
-    /// Shows the sheet with `params`. Resolves when the system answers; a dismissed sheet is a
-    /// success with status `"dismissed"`.
     pub async fn share(
         this: Instance<Self>,
         params: Option<NativeShareParams>,
@@ -113,7 +76,6 @@ impl NativeShare {
         Ok(native_result(answer))
     }
 
-    /// Shares one URI, with an optional title.
     pub async fn share_uri(
         this: Instance<Self>,
         uri: String,
@@ -124,7 +86,6 @@ impl NativeShare {
         Ok(native_result(answer))
     }
 
-    /// Shares files, with optional text and an anchor for popover sheets.
     pub async fn share_files(
         this: Instance<Self>,
         files: Vec<NativeShareFile>,
@@ -143,8 +104,6 @@ impl NativeShare {
         Ok(native_result(answer))
     }
 
-    /// The items the app was launched with. A plain launch answers an empty list, never a
-    /// rejection.
     pub async fn get_initial_media(
         this: Instance<Self>,
     ) -> Result<Vec<NativeSharedMedia>, JsError> {
@@ -153,14 +112,12 @@ impl NativeShare {
         Ok(media.into_iter().map(native_media).collect())
     }
 
-    /// Waits for the next item another app shares in. One waiter at a time.
     pub async fn receive(this: Instance<Self>) -> Result<NativeSharedMedia, JsError> {
         let receive = this.with(|native| native.receive.clone());
         let media = receive.receive().await.map_err(into_js)?;
         Ok(native_media(media))
     }
 
-    /// Clears the stored launch media, so a later `getInitialMedia` answers empty.
     pub fn reset(&self) {
         self.receive.reset();
     }
@@ -172,7 +129,6 @@ impl Default for NativeShare {
     }
 }
 
-/// The error a rejection carries: its message, and the `code` apps match on.
 fn into_js(error: ShareError) -> JsError {
     JsError::Error(error.message().to_owned()).with_code(error.code())
 }
@@ -184,7 +140,6 @@ fn share_file(file: NativeShareFile) -> ShareFile {
     }
 }
 
-/// A rect anchors a popover only whole; any missing coordinate drops it.
 fn native_rect(rect: Option<NativeRect>) -> Option<Rect> {
     let rect = rect?;
     Some(Rect {
@@ -213,7 +168,6 @@ fn native_media(media: SharedMedia) -> NativeSharedMedia {
     }
 }
 
-/// Turns the TSX params into the crate's, leaving unset fields at their defaults.
 fn to_share_params(params: NativeShareParams) -> ShareParams {
     ShareParams {
         title: params.title,

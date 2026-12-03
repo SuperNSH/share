@@ -1,6 +1,3 @@
-//! Linux has no system share sheet: text goes out as a `mailto:` URL handed to `xdg-open`,
-//! the same honest fallback share_plus ships, and nothing can be shared into the app.
-
 use std::{env, future::ready, os::unix::fs::PermissionsExt, process::Command};
 
 use crate::{
@@ -13,8 +10,6 @@ use crate::{
 
 pub(crate) struct NativeBackend;
 
-/// A mailto query value: every byte outside RFC 6068's unreserved set goes out as `%XX`,
-/// `=` and `&` included, so a value cannot smuggle a second query key.
 fn percent_encode(value: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(value.len());
@@ -33,20 +28,15 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
-/// The mailto URL a share falls back to, or the error that stops it before anything launches.
-/// `subject` wins, `title` stands in when the caller set none; a uri rides in the body.
 fn mailto_url(params: &ShareParams) -> Result<String, ShareError> {
     if !params.mail_to_fallback_enabled {
         return Err(ShareError::new(ErrorKind::NotAvailable));
     }
-    // A nested fn, not a closure: a closure cannot tie the returned borrow to its argument.
     fn content(value: &Option<String>) -> Option<&str> {
         value.as_deref().filter(|value| !value.is_empty())
     }
     let text = content(&params.text);
     let uri = content(&params.uri);
-    // A bare desktop has no content provider, so a file has no URI to hand to a mail client;
-    // files ride along only when text or a uri is there to carry the share.
     if !params.files.is_empty() && text.is_none() && uri.is_none() {
         return Err(ShareError::new(ErrorKind::NotAvailable));
     }
@@ -78,7 +68,6 @@ fn mailto_url(params: &ShareParams) -> Result<String, ShareError> {
     Ok(format!("mailto:?{query}"))
 }
 
-/// Whether an executable `name` sits on `PATH`: one stat per directory, nothing spawned.
 fn in_path(name: &str) -> bool {
     let Some(paths) = env::var_os("PATH") else {
         return false;
@@ -102,12 +91,8 @@ impl Backend for NativeBackend {
 
     fn start_share(&self, params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
         let url = mailto_url(params)?;
-        // xdg-open hands the URL to the desktop's handler and exits; the child is never waited
-        // on, so nothing here can block or hang, win or lose.
         match Command::new("xdg-open").arg(&url).spawn() {
             Ok(_child) => {
-                // No answer ever comes back from a mail client, so the call resolves at once as
-                // unavailable, the result share_plus reports on Linux.
                 done(Ok(ShareResult {
                     raw: url,
                     status: ShareResultStatus::Unavailable,
@@ -118,18 +103,13 @@ impl Backend for NativeBackend {
         }
     }
 
-    fn cancel_share(&self) {
-        // The opener was fire-and-forget and the answer already went out; there is nothing to
-        // cancel.
-    }
+    fn cancel_share(&self) {}
 
     fn get_initial_media(&self) -> BackendFuture<'_, Result<Vec<SharedMedia>, ShareError>> {
         Box::pin(ready(Ok::<Vec<SharedMedia>, ShareError>(Vec::new())))
     }
 
     fn start_listen(&self, _done: MediaDone) -> Result<(), ShareError> {
-        // Linux delivers no inbound shares, so a listener could only ever hang; refusing keeps
-        // the call resolved.
         Err(ShareError::new(ErrorKind::NotAvailable))
     }
 

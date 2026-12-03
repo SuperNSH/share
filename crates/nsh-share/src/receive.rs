@@ -1,6 +1,3 @@
-//! `ReceiveSharingIntent`: the cold-start media the app was launched with, and the next inbound
-//! share, one waiter at a time.
-
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use tokio::sync::oneshot;
@@ -10,40 +7,26 @@ use crate::{
     error::{ErrorKind, ShareError},
 };
 
-/// One inbound shared item, after `receive_sharing_intent`'s `SharedMedia`.
 #[derive(PartialEq, Debug, Clone)]
 pub struct SharedMedia {
-    /// Where the platform staged the item, as a plain filesystem path.
     pub path: String,
-    /// A thumbnail of the item, for images and videos.
     pub thumbnail: Option<String>,
-    /// How long the item plays, for audio and video.
     pub duration: Option<u64>,
-    /// What the item is.
     pub kind: SharedMediaType,
-    /// The item's MIME type, when the sender named one.
     pub mime_type: Option<String>,
-    /// The text the sender wrote, when the share came with one.
     pub message: Option<String>,
 }
 
-/// What one inbound item is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SharedMediaType {
-    /// A still image.
     Image,
-    /// A video.
     Video,
-    /// Plain text.
     Text,
-    /// Any other file.
     File,
-    /// A link.
     Url,
 }
 
 impl SharedMediaType {
-    /// The name TSX matches on, `receive_sharing_intent`'s own.
     pub fn as_str(self) -> &'static str {
         match self {
             SharedMediaType::Image => "image",
@@ -55,9 +38,6 @@ impl SharedMediaType {
     }
 }
 
-/// The listen gate: one waiter at a time, and only the backend's answer resolves it. `waiting`
-/// names the generation that owns the gate, so a late or stale answer cannot resolve a newer
-/// waiter, and a failed start cannot clear one.
 #[derive(Default)]
 struct Gate {
     busy: bool,
@@ -68,7 +48,6 @@ struct Gate {
 struct Shared {
     backend: Arc<dyn Backend>,
     gate: Mutex<Gate>,
-    // The launch media the facade has taken from the backend; None until the first read.
     initial: Mutex<Option<Vec<SharedMedia>>>,
 }
 
@@ -82,16 +61,12 @@ impl Shared {
     }
 }
 
-/// What other apps share into this app, as `receive_sharing_intent` names it.
-///
-/// Clones share one listen gate. [`ReceiveSharingIntent::new`] returns the platform's shared handle.
 #[derive(Clone)]
 pub struct ReceiveSharingIntent {
     shared: Arc<Shared>,
 }
 
 impl ReceiveSharingIntent {
-    /// The platform's inbound channel, with one gate for the whole process.
     pub fn new() -> Self {
         static PLATFORM: OnceLock<ReceiveSharingIntent> = OnceLock::new();
         PLATFORM
@@ -99,7 +74,6 @@ impl ReceiveSharingIntent {
             .clone()
     }
 
-    /// Receiving through `backend`, with its own gate. Tests and fakes use this.
     pub fn with_backend(backend: Arc<dyn Backend>) -> Self {
         Self::from_arc(backend)
     }
@@ -114,9 +88,6 @@ impl ReceiveSharingIntent {
         }
     }
 
-    /// The items the app was launched with. An Android MAIN launch or a plain iOS launch answers
-    /// an empty list, never an error. The backend's snapshot is read once;
-    /// [`ReceiveSharingIntent::reset`] clears it.
     pub async fn get_initial_media(&self) -> Result<Vec<SharedMedia>, ShareError> {
         if let Some(media) = self.shared.initial().clone() {
             return Ok(media);
@@ -126,9 +97,6 @@ impl ReceiveSharingIntent {
         Ok(media)
     }
 
-    /// Waits for the next item another app shares in. One waiter at a time: a second call while
-    /// one waits gets `ERR_SHARE_IN_PROGRESS`. Dropping the future stops the listener; the waiter
-    /// resolves only when the backend delivers, which it still does.
     pub async fn receive(&self) -> Result<SharedMedia, ShareError> {
         let (sender, receiver) = oneshot::channel();
         let generation = {
@@ -145,8 +113,6 @@ impl ReceiveSharingIntent {
         let shared = Arc::clone(&self.shared);
         let done: MediaDone = Box::new(move |answer| answered(&shared, generation, answer));
         if let Err(error) = self.shared.backend.start_listen(done) {
-            // Clear only our own registration: a backend that fired done before failing freed the
-            // gate already, and a newer waiter may have taken it in the window.
             let mut gate = self.shared.gate();
             if matches!(&gate.waiting, Some((id, _)) if *id == generation) {
                 gate.busy = false;
@@ -163,8 +129,6 @@ impl ReceiveSharingIntent {
         answer.unwrap_or_else(|_| Err(ShareError::new(ErrorKind::Backend)))
     }
 
-    /// Clears the stored launch media, so a later `get_initial_media` answers empty instead of the
-    /// payload the app already consumed. Never touches a waiting `receive`.
     pub fn reset(&self) {
         *self.shared.initial() = Some(Vec::new());
     }
@@ -176,8 +140,6 @@ impl Default for ReceiveSharingIntent {
     }
 }
 
-/// Hands one inbound item to the waiting call, and frees the gate. An answer for a generation the
-/// gate no longer holds is dropped, without touching a newer waiter that owns it.
 fn answered(shared: &Shared, generation: u64, answer: Result<SharedMedia, ShareError>) {
     let sender = {
         let mut gate = shared.gate();
@@ -193,8 +155,6 @@ fn answered(shared: &Shared, generation: u64, answer: Result<SharedMedia, ShareE
     }
 }
 
-/// Stops the listener if the call's future is dropped before an item arrives. The gate stays busy:
-/// only the backend's delivery, which still happens, frees it.
 struct Owner {
     shared: Arc<Shared>,
     armed: bool,
@@ -224,7 +184,6 @@ mod tests {
 
     use crate::{backend::BackendFuture, fake::FakeBackend};
 
-    /// A receive call the test polls in by hand, inside the backend's window.
     type Waiter = Pin<Box<dyn Future<Output = Result<SharedMedia, ShareError>> + Send>>;
 
     fn run<F: Future>(future: F) -> F::Output {
@@ -235,7 +194,6 @@ mod tests {
             .block_on(future)
     }
 
-    /// Yields until `ready` holds, so a spawned call has reached its listener.
     async fn settle(ready: impl Fn() -> bool) {
         for _ in 0..1000 {
             if ready() {
@@ -267,7 +225,6 @@ mod tests {
                 receive.get_initial_media().await.unwrap(),
                 vec![image("/tmp/inbox/1.png")]
             );
-            // The backend is read once; a change after the first read never reaches the caller.
             fake.set_initial_media(vec![image("/tmp/inbox/2.png")]);
             assert_eq!(
                 receive.get_initial_media().await.unwrap(),
@@ -309,7 +266,6 @@ mod tests {
             settle(|| fake.listens_started() == 1).await;
             assert!(fake.deliver_media(Ok(image("/tmp/inbox/1.png"))));
             assert_eq!(call.await.unwrap().unwrap(), image("/tmp/inbox/1.png"));
-            // A second delivery with no waiter resolves nothing.
             assert!(!fake.deliver_media(Ok(image("/tmp/inbox/2.png"))));
         });
     }
@@ -394,8 +350,6 @@ mod tests {
         let backend = FireAndFailBackend::new();
         let receive = ReceiveSharingIntent::with_backend(Arc::new(backend.clone()));
         run(async {
-            // The second call's future is polled in by the hook, inside the window the answer
-            // freed and the failed start has not cleared yet.
             let slot: Arc<Mutex<Option<Waiter>>> = Arc::new(Mutex::new(None));
             let hook_slot = Arc::clone(&slot);
             let hook_receive = receive.clone();
@@ -432,9 +386,6 @@ mod tests {
         });
     }
 
-    /// A backend that breaks the contract on purpose: its first listen answers, runs a hook that
-    /// polls a newer call into the freed window, and only then fails the start — the case the
-    /// guarded clear in `receive` must survive.
     #[derive(Clone)]
     struct FireAndFailBackend {
         state: Arc<Mutex<FireState>>,
@@ -467,15 +418,12 @@ mod tests {
             self.lock().started
         }
 
-        /// Arms the contract break: the next listen answers, runs `interleave`, then fails.
         fn fire_fail_with(&self, interleave: Box<dyn Fn() + Send>) {
             let mut state = self.lock();
             state.armed = true;
             state.interleave = Some(interleave);
         }
 
-        /// Delivers to one listener by start order, however old. Returns `false` when it was
-        /// delivered to already.
         fn deliver(&self, listener: usize, answer: Result<SharedMedia, ShareError>) -> bool {
             let done = self.lock().dones.get_mut(listener).and_then(Option::take);
             match done {
@@ -524,7 +472,6 @@ mod tests {
                     return Ok(());
                 }
             };
-            // The contract break: answer, let a newer call take the freed gate, then fail.
             done(Ok(image("/tmp/inbox/1.png")));
             if let Some(run) = interleave {
                 run();

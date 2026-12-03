@@ -1,5 +1,3 @@
-//! `Share`: the calls an app makes, with one sheet at a time and one answer per call.
-
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use tokio::sync::oneshot;
@@ -12,28 +10,20 @@ use crate::{
 
 type Answer = Result<ShareResult, ShareError>;
 
-/// What the system answered about one sheet, after `share_plus`'s `ShareResult`.
 #[derive(PartialEq, Debug, Clone)]
 pub struct ShareResult {
-    /// The platform's own answer, raw: the activity type chosen, the target package, or empty.
     pub raw: String,
-    /// What became of the sheet.
     pub status: ShareResultStatus,
 }
 
-/// What became of one sheet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ShareResultStatus {
-    /// The user picked a target and the system handed the share over.
     Success,
-    /// The user dismissed the sheet. Not an error: nothing was shared and nothing failed.
     Dismissed,
-    /// The share did not happen, for a reason the raw answer names.
     Unavailable,
 }
 
 impl ShareResultStatus {
-    /// The name TSX matches on, `share_plus`'s own.
     pub fn as_str(self) -> &'static str {
         match self {
             ShareResultStatus::Success => "success",
@@ -43,11 +33,6 @@ impl ShareResultStatus {
     }
 }
 
-/// The sheet gate. `busy` lasts until the system answers, even after the call was cancelled, so a
-/// second sheet never stacks over one the system still shows.
-///
-/// `waiting` names the generation that owns the gate, so a late second answer from an older
-/// generation cannot resolve a newer call.
 #[derive(Default)]
 struct Gate {
     busy: bool,
@@ -66,17 +51,12 @@ impl Shared {
     }
 }
 
-/// The share sheet, as `share_plus` names it.
-///
-/// Clones share one sheet gate. [`Share::new`] returns the platform's shared handle, so two calls
-/// in one app share it too.
 #[derive(Clone)]
 pub struct Share {
     shared: Arc<Shared>,
 }
 
 impl Share {
-    /// The platform's share sheet, with one gate for the whole process.
     pub fn new() -> Self {
         static PLATFORM: OnceLock<Share> = OnceLock::new();
         PLATFORM
@@ -84,7 +64,6 @@ impl Share {
             .clone()
     }
 
-    /// Sharing through `backend`, with its own gate. Tests and fakes use this.
     pub fn with_backend(backend: Arc<dyn Backend>) -> Self {
         Self::from_arc(backend)
     }
@@ -98,16 +77,10 @@ impl Share {
         }
     }
 
-    /// Whether the platform can show a share sheet here.
     pub async fn is_available(&self) -> Result<bool, ShareError> {
         self.shared.backend.is_available().await
     }
 
-    /// Shows the sheet with `params` and waits for the system's answer.
-    ///
-    /// A share needs a text, a URI or files, and plain file paths. A second call while a sheet is
-    /// up gets `ERR_SHARE_IN_PROGRESS`. Dropping the future asks the system to dismiss the sheet;
-    /// the call stays busy until the system answers, and that answer frees the gate.
     pub async fn share(&self, params: ShareParams) -> Result<ShareResult, ShareError> {
         validate(&params)?;
         let (sender, receiver) = oneshot::channel();
@@ -125,8 +98,6 @@ impl Share {
         let shared = Arc::clone(&self.shared);
         let done: ShareDone = Box::new(move |answer| answered(&shared, generation, answer));
         if let Err(error) = self.shared.backend.start_share(&params, done) {
-            // Clear only our own registration: a backend that fired done before failing freed the
-            // gate already, and a newer call may have taken it in the window.
             let mut gate = self.shared.gate();
             if matches!(&gate.waiting, Some((id, _)) if *id == generation) {
                 gate.busy = false;
@@ -144,7 +115,6 @@ impl Share {
         answer.unwrap_or_else(|_| Err(ShareError::new(ErrorKind::Backend)))
     }
 
-    /// Shares one URI, with an optional title.
     pub async fn share_uri(
         &self,
         uri: impl Into<String>,
@@ -158,7 +128,6 @@ impl Share {
         self.share(params).await
     }
 
-    /// Shares files, with optional text and an anchor for popover sheets.
     pub async fn share_files(
         &self,
         files: Vec<ShareFile>,
@@ -181,8 +150,6 @@ impl Default for Share {
     }
 }
 
-/// Refuses what no platform can share: nothing to share, a URI where a path belongs, or a missing
-/// file. Runs before the gate, so a refused share leaves no state behind.
 fn validate(params: &ShareParams) -> Result<(), ShareError> {
     let has_text = params.text.as_deref().is_some_and(|t| !t.is_empty());
     let has_uri = params.uri.as_deref().is_some_and(|u| !u.is_empty());
@@ -190,12 +157,9 @@ fn validate(params: &ShareParams) -> Result<(), ShareError> {
         return Err(ShareError::new(ErrorKind::InvalidArgument));
     }
     for file in &params.files {
-        // Bridges stage the file and build the provider URI themselves; a URI here means the
-        // caller did not stage it.
         if file.path.contains("://") || file.path.starts_with("file:") {
             return Err(ShareError::new(ErrorKind::InvalidArgument));
         }
-        // The web bridge decides which paths exist; std::path is cfg'd out on wasm32 anyway.
         #[cfg(not(target_arch = "wasm32"))]
         {
             if !std::path::Path::new(&file.path).exists() {
@@ -206,8 +170,6 @@ fn validate(params: &ShareParams) -> Result<(), ShareError> {
     Ok(())
 }
 
-/// Hands the system's answer to the waiting call, and frees the gate. An answer for a generation
-/// the gate no longer holds is dropped, without touching a newer call that owns it.
 fn answered(shared: &Shared, generation: u64, answer: Answer) {
     let sender = {
         let mut gate = shared.gate();
@@ -223,8 +185,6 @@ fn answered(shared: &Shared, generation: u64, answer: Answer) {
     }
 }
 
-/// Asks the system to dismiss the sheet if the call's future is dropped before the answer arrives.
-/// The gate stays busy: only the system's answer, which still arrives, frees it.
 struct Owner {
     shared: Arc<Shared>,
     generation: u64,
@@ -263,7 +223,6 @@ mod tests {
         share::{ShareResult, ShareResultStatus},
     };
 
-    /// A share call the test polls in by hand, inside the backend's window.
     type SecondCall = Pin<Box<dyn Future<Output = Result<ShareResult, ShareError>> + Send>>;
 
     fn run<F: Future>(future: F) -> F::Output {
@@ -274,7 +233,6 @@ mod tests {
             .block_on(future)
     }
 
-    /// Yields until `ready` holds, so a spawned call has reached its sheet.
     async fn settle(ready: impl Fn() -> bool) {
         for _ in 0..1000 {
             if ready() {
@@ -285,7 +243,6 @@ mod tests {
         panic!("the sheet never started");
     }
 
-    /// Starts a share on its own task, and waits until its sheet is up.
     async fn start_share(
         share: &Share,
         fake: &FakeBackend,
@@ -429,7 +386,6 @@ mod tests {
         let backend = LateAnswerBackend::new();
         let share = Share::with_backend(Arc::new(backend.clone()));
         run(async {
-            // The first start fails, but the bridge keeps its callback and fires it later anyway.
             backend.fail_next_start();
             let first = tokio::spawn({
                 let call = share.clone();
@@ -446,7 +402,6 @@ mod tests {
                 async move { call.share(text_params("Two")).await }
             });
             settle(|| backend.shares_started() == 2).await;
-            // The older generation's late answer arrives while the newer call owns the gate.
             assert!(backend.answer(0, Ok(success("stale"))));
             assert!(
                 !second.is_finished(),
@@ -462,8 +417,6 @@ mod tests {
         let backend = FireAndFailBackend::new();
         let share = Share::with_backend(Arc::new(backend.clone()));
         run(async {
-            // The second call's future is polled in by the hook, inside the window the answer
-            // freed and the failed start has not cleared yet.
             let slot: Arc<Mutex<Option<SecondCall>>> = Arc::new(Mutex::new(None));
             let hook_slot = Arc::clone(&slot);
             let hook_share = share.clone();
@@ -641,8 +594,6 @@ mod tests {
         }
     }
 
-    /// A backend that breaks the contract on purpose: a start can fail while the callback is kept,
-    /// and that stale answer still fires later — the case the generation gate exists for.
     #[derive(Clone)]
     struct LateAnswerBackend {
         state: Arc<Mutex<LateState>>,
@@ -651,7 +602,6 @@ mod tests {
     struct LateState {
         started: usize,
         fail_next: bool,
-        // Slot per start order; a slot goes empty when its answer fires.
         dones: Vec<Option<ShareDone>>,
     }
 
@@ -674,13 +624,10 @@ mod tests {
             self.lock().started
         }
 
-        /// Makes the next start fail, keeping its callback for a late answer.
         fn fail_next_start(&self) {
             self.lock().fail_next = true;
         }
 
-        /// Answers one sheet by start order, however old. Returns `false` when it was answered
-        /// already.
         fn answer(&self, sheet: usize, answer: Result<ShareResult, ShareError>) -> bool {
             let done = self.lock().dones.get_mut(sheet).and_then(Option::take);
             match done {
@@ -729,9 +676,6 @@ mod tests {
         fn stop_listen(&self) {}
     }
 
-    /// A backend that breaks the contract on purpose: its first start answers, runs a hook that
-    /// polls a newer call into the freed window, and only then fails the start — the case the
-    /// guarded clear in `share` must survive.
     #[derive(Clone)]
     struct FireAndFailBackend {
         state: Arc<Mutex<FireState>>,
@@ -764,15 +708,12 @@ mod tests {
             self.lock().started
         }
 
-        /// Arms the contract break: the next start answers, runs `interleave`, then fails.
         fn fire_fail_with(&self, interleave: Box<dyn Fn() + Send>) {
             let mut state = self.lock();
             state.armed = true;
             state.interleave = Some(interleave);
         }
 
-        /// Answers one sheet by start order, however old. Returns `false` when it was answered
-        /// already.
         fn answer(&self, sheet: usize, answer: Result<ShareResult, ShareError>) -> bool {
             let done = self.lock().dones.get_mut(sheet).and_then(Option::take);
             match done {
@@ -807,7 +748,6 @@ mod tests {
                     return Ok(());
                 }
             };
-            // The contract break: answer, let a newer call take the freed gate, then fail.
             done(dismissed());
             if let Some(run) = interleave {
                 run();

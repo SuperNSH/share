@@ -1,14 +1,9 @@
-//! The platform backends. Each target gets one `NativeBackend`; a target with none reports that
-//! nothing is available.
-
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(target_os = "linux")]
 mod linux;
-// unsupported is never wired in where a real backend exists, but stays compiled in test builds on
-// every target, so its contract runs as a test on every CI runner.
 #[cfg(any(
     test,
     not(any(
@@ -29,7 +24,6 @@ use std::sync::Arc;
 
 use crate::backend::Backend;
 
-/// The backend of the target this build runs on.
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Arc::new(apple::NativeBackend);

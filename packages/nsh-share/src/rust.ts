@@ -9,15 +9,10 @@ import type { Result2, ShareBackend } from "./backend";
 import { asShareError, type ShareError } from "./errors";
 import type { ShareParams, ShareResult, ShareResultStatus, SharedMedia } from "./options";
 
-/**
- * The Rust crate's sharing (`nsh-share/native`). The app or package must list the crate under
- * `"rust"` in `nsh.json`; importing this module without it fails the bundle.
- */
 export function rustBackend(): ShareBackend {
   return new RustBackend();
 }
 
-/** Only the fields the crate reads; unset ones keep the crate's defaults. */
 function nativeParams(params: ShareParams): NativeShareParams {
   const result: NativeShareParams = {};
   if (params.title != null) result.title = params.title;
@@ -53,7 +48,6 @@ class RustBackend implements ShareBackend {
   }
 
   canReceive(): Promise<boolean> {
-    // The crate exposes no receive-capability query; apps that share in use `receive` directly.
     return Promise.resolve(false);
   }
 
@@ -65,7 +59,6 @@ class RustBackend implements ShareBackend {
   }
 
   cancelShare(): void {
-    // The crate's facade exposes no cancel; the sheet's own answer ends every call.
   }
 
   getInitialMedia(): Promise<SharedMedia[]> {
@@ -80,7 +73,6 @@ class RustBackend implements ShareBackend {
   }
 
   stopListen(): void {
-    // The crate's facade exposes no stop; a waiting receive ends when the system answers.
   }
 
   private async settle<T>(operation: () => Promise<T>): Promise<T> {

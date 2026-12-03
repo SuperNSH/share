@@ -2,22 +2,16 @@ import type { Result2, ShareBackend } from "./backend";
 import { shareError, type ShareError, type ShareErrorCode } from "./errors";
 import type { ShareParams, ShareResult, SharedMedia } from "./options";
 
-/** The answers a memory backend starts with. */
 export interface MemoryShareConfig {
   available?: boolean;
   canReceive?: boolean;
   initialMedia?: SharedMedia[];
 }
 
-/** A backend the test drives: it answers sheets and listeners, and counts what was asked. */
 export interface MemoryShare extends ShareBackend {
-  /** Makes the next `startShare` throw `code`, as a platform does when it cannot show a sheet. */
   failNextShare(code: ShareErrorCode): void;
-  /** Whether a sheet waits for its answer. */
   pendingShare(): boolean;
-  /** Answers the waiting sheet. Returns `false` when none waits. */
   deliverShare(answer: ShareResult | ShareErrorCode): boolean;
-  /** Answers the waiting listener. Returns `false` when none waits. */
   deliverMedia(answer: SharedMedia | ShareErrorCode): boolean;
   setInitialMedia(media: SharedMedia[]): void;
   sharesStarted(): number;
@@ -28,7 +22,6 @@ export interface MemoryShare extends ShareBackend {
   setCanReceive(value: boolean): void;
 }
 
-/** A memory backend, for tests and for apps that run without a share sheet. */
 export function memoryBackend(config: MemoryShareConfig = {}): MemoryShare {
   let available = config.available ?? true;
   let canReceive = config.canReceive ?? false;
@@ -55,7 +48,6 @@ export function memoryBackend(config: MemoryShareConfig = {}): MemoryShare {
       waitingShare = done;
     },
     cancelShare: () => {
-      // Like the platform, a cancel does not answer the sheet; only the system's answer does.
       cancels += 1;
     },
     getInitialMedia: async () => [...initial],
@@ -64,7 +56,6 @@ export function memoryBackend(config: MemoryShareConfig = {}): MemoryShare {
       waitingMedia = done;
     },
     stopListen: () => {
-      // Stopping never resolves a waiting listener; deliverMedia still answers it.
     },
     failNextShare: (code) => {
       nextStartError = code;

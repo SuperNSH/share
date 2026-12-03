@@ -1,9 +1,3 @@
-//! `Share` through the fake backend: one sheet at a time, one answer per call, validation.
-//!
-//! `ipad_anchor_required` is a unit test in src/platform/apple.rs, which compiles on macOS hosts;
-//! `platform_unsupported_reports_not_available` is in src/platform/unsupported.rs, which compiles
-//! on every target by design.
-
 use std::{future::Future, sync::Arc};
 
 use nsh_share::{
@@ -19,7 +13,6 @@ fn run<F: Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-/// Yields until `ready` holds, so a spawned call has reached its sheet.
 async fn settle(ready: impl Fn() -> bool) {
     for _ in 0..1000 {
         if ready() {
@@ -30,7 +23,6 @@ async fn settle(ready: impl Fn() -> bool) {
     panic!("the sheet never started");
 }
 
-/// Starts a share on its own task, and waits until its sheet is up.
 async fn start_sheet(
     share: &Share,
     fake: &FakeBackend,
@@ -56,7 +48,6 @@ fn success(raw: &str) -> Result<ShareResult, ShareError> {
     })
 }
 
-/// A real file the facade's existence stat accepts; the bytes stand in for a large payload.
 fn staged_file(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("nsh-share-{}-{}.bin", name, std::process::id()));
     std::fs::write(&path, vec![7u8; 64 * 1024]).unwrap();
@@ -73,7 +64,6 @@ fn cancel_dismissed_not_error() {
             raw: "cancelled".to_owned(),
             status: ShareResultStatus::Dismissed,
         })));
-        // A dismissed sheet is the system's own answer, so the call resolves Ok.
         let result = call.await.unwrap().unwrap();
         assert_eq!(result.status, ShareResultStatus::Dismissed);
         assert_eq!(result.status.as_str(), "dismissed");
@@ -109,7 +99,6 @@ fn late_answer_ignored_resolve_once() {
             ShareResultStatus::Success
         );
 
-        // A second answer finds no call waiting; nothing resolves again and no counter moves.
         assert!(!fake.deliver_share(success("again")));
         assert_eq!(fake.shares_started(), 1);
 
@@ -129,14 +118,12 @@ fn cancel_share_best_effort() {
     run(async {
         let call = start_sheet(&share, &fake, text_params("Hold")).await;
 
-        // The platform's cancel reaches the backend seam; it never resolves the call itself.
         fake.cancel_share();
         assert_eq!(fake.cancels(), 1);
         assert!(fake.pending_share(), "a cancel must not resolve the call");
         let refused = share.share(text_params("Next")).await.unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::InProgress);
 
-        // The system's own answer still lands and resolves the held call.
         assert!(fake.deliver_share(success("done")));
         assert_eq!(
             call.await.unwrap().unwrap().status,
@@ -194,7 +181,6 @@ fn missing_file_file_not_found() {
         assert_eq!(error.code(), "ERR_SHARE_FILE_NOT_FOUND");
         assert_eq!(fake.shares_started(), 0);
 
-        // A bridge that fails staging reports the same code from start_share.
         fake.fail_next_share(ShareError::new(ErrorKind::FileNotFound));
         let error = share.share(text_params("Staged")).await.unwrap_err();
         assert_eq!(error.code(), "ERR_SHARE_FILE_NOT_FOUND");
@@ -204,7 +190,6 @@ fn missing_file_file_not_found() {
 
 #[test]
 fn large_file_temp_copy() {
-    // The temp copy to a provider URI lives in the Android bridge; CI's cross-check compiles it.
     let fake = FakeBackend::new();
     let share = Share::with_backend(Arc::new(fake.clone()));
     let path = staged_file("large");
@@ -249,7 +234,6 @@ fn large_file_temp_copy() {
 
 #[test]
 fn no_activity_error() {
-    // No foreground Activity or window is detected in the Android and Windows bridges; CI compiles them.
     let fake = FakeBackend::new();
     let share = Share::with_backend(Arc::new(fake.clone()));
     run(async {
@@ -259,7 +243,6 @@ fn no_activity_error() {
         assert_eq!(error.code(), "ERR_SHARE_NO_ACTIVITY");
         assert_eq!(fake.shares_started(), 0);
 
-        // A failed start leaves the gate free: the next call shows its sheet.
         let next = start_sheet(&share, &fake, text_params("Again")).await;
         assert!(fake.deliver_share(success("done")));
         assert_eq!(
@@ -271,7 +254,6 @@ fn no_activity_error() {
 
 #[test]
 fn web_share_unavailable_not_available() {
-    // The navigator.share check and the AbortError mapping are the web bridge's; CI compiles it.
     let fake = FakeBackend::new();
     let share = Share::with_backend(Arc::new(fake.clone()));
     run(async {
@@ -282,7 +264,6 @@ fn web_share_unavailable_not_available() {
         let error = share.share(text_params("A link")).await.unwrap_err();
         assert_eq!(error.code(), "ERR_SHARE_NOT_AVAILABLE");
 
-        // A user abort lands as a dismissed answer, which is a result, not a rejection.
         let aborting = start_sheet(&share, &fake, text_params("Again")).await;
         assert!(fake.deliver_share(Ok(ShareResult {
             raw: "AbortError".to_owned(),
