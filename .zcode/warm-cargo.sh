@@ -15,7 +15,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-nsh-core = "0.6.0"
+nsh-core = "0.8.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
 EOF
