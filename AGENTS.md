@@ -2,15 +2,17 @@
 
 Hard rules for humans and coding agents in this repo.
 
-- Never build, test or run emulators or simulators on a developer's machine. GitHub Actions compiles and tests everything. Commit, push to `master`, and read the results with `gh run`.
-- The main branch is `master`.
-- Commit small changes with a short conventional message. No attribution lines.
-- Comments are 1-2 lines and state a non-obvious constraint.
+- Never build, test, or run Docker, emulators or simulators on a developer's machine. GitHub Actions compiles and tests everything. Commit, push to `master`, and read the results with `gh run`.
+- Commit small changes, each with a short conventional message and no attribution lines.
+- Comments are 1-2 lines and state a non-obvious constraint. Never narrate the next line.
 - Docs read like a competent human wrote them: direct, concrete, no marketing filler.
 - Dead code is deleted. No speculative abstractions.
-- Every behaviour change needs a test. A test is seen to fail once before it counts.
-- An operation resolves exactly once: success, a coded failure, or a cancel. It never hangs.
-- Status claims in README and docs must match what CI runs. A claim with no passing run is unverified.
+- Keep the Rust and TypeScript versions' semantics the same. A behavior change lands in both, with a test in both.
+- A share or receive call resolves exactly once: success, a coded failure, or a cancel. It never hangs.
+- One share sheet and one receive listener at a time; a second call is refused with `ERR_SHARE_IN_PROGRESS`.
+- Error codes are stable and identical in Rust and TypeScript; a platform's own status rides along in `status`.
+- No device or emulator has run the platform bridges. Docs say so instead of claiming runtime behavior.
+- The main branch is `master`.
 
 ## Releasing
 
