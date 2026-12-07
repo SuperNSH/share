@@ -162,10 +162,10 @@ fn fill_package(
         properties.SetDescription(&HSTRING::from(body.as_str()))?;
         package.SetText(&HSTRING::from(body.as_str()))?;
     }
-    if let Some(uri) = &sheet.uri {
-        if let Ok(uri) = Uri::CreateUri(&HSTRING::from(uri.as_str())) {
-            package.SetUri(&uri)?;
-        }
+    if let Some(uri) = &sheet.uri
+        && let Ok(uri) = Uri::CreateUri(&HSTRING::from(uri.as_str()))
+    {
+        package.SetUri(&uri)?;
     }
     if !items.is_empty() {
         let staged: Vec<Option<IStorageItem>> = items.iter().cloned().map(Some).collect();
