@@ -6,7 +6,7 @@ Outbound share of text, URLs, files and images, and inbound share into the app.
 
 - Outbound: port share_plus through objc2 (UIActivityViewController, NSSharingService) and Intent chooser via JNI
 - Inbound: iOS share extension with App Group handoff; Android ACTION_SEND filters
-- Reference only: receive_sharing_intent, react-native-share
+- Reference only: react-native-share
 
 ## Recommended path
 
