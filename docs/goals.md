@@ -12,10 +12,12 @@ Every call resolves exactly once: a success, a coded error, or a cancel. A cance
 
 CI is the judge; nothing is accepted on a developer machine. The gates, from `.github/workflows/ci.yml`:
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test --all-targets`
-- in `examples/tsx-app`: `nsh check` and `nsh test`
+- `cargo fmt --all -- --check`, and `cargo fmt --check` in `examples/rust-app`
+- `cargo clippy -p nsh-share --all-targets --all-features -- -D warnings` and `cargo test -p nsh-share --all-features --no-fail-fast`
+- clippy and tests in `examples/rust-app`
+- a cross-check clippy for iOS, the iOS simulator, Android and wasm
+- `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`
+- in `examples/tsx-app`: `nsh check`, `nsh build` and `nsh test`; `nsh check` in `examples/demo`
 
 Passing means: the facade, the gate and the error mapping are proven against the fake backend in both languages, and every bridge compiles for its target. It does not mean a real sheet was shown. Device verification is not claimed anywhere in this repo.
 
