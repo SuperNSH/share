@@ -15,13 +15,13 @@ CI is the judge; nothing is accepted on a developer machine. The gates, from `.g
 - `cargo fmt --all -- --check`
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo test --all-targets`
-- in `packages/nsh-share`: `nsh check` and `nsh test`
+- in `examples/tsx-app`: `nsh check` and `nsh test`
 
 Passing means: the facade, the gate and the error mapping are proven against the fake backend in both languages, and every bridge compiles for its target. It does not mean a real sheet was shown. Device verification is not claimed anywhere in this repo.
 
 ## Error codes
 
-Six stable codes, in `crates/nsh-share/src/error.rs` and `packages/nsh-share/src/errors.ts`. `tests/errors.rs` pins each kind to its code and proves each reaches the caller from a failed start and as the system's answer.
+Six stable codes, in `src/error.rs` and `tsx/errors.ts`. `tests/errors.rs` pins each kind to its code and proves each reaches the caller from a failed start and as the system's answer.
 
 | Code | Trigger | Where it comes from |
 |---|---|---|
@@ -34,7 +34,7 @@ Six stable codes, in `crates/nsh-share/src/error.rs` and `packages/nsh-share/src
 
 ## Edge cases
 
-Each name below is the name of its test. Most exist in both languages: the Rust test in `crates/nsh-share/tests/` and the TypeScript test of the same name in `packages/nsh-share/tests/`. Two are lib unit tests, placed where the platform code they pin compiles: `#[cfg(test)]` inside `crates/nsh-share/src/platform/apple.rs` (which compiles on macOS hosts) and inside `crates/nsh-share/src/platform/unsupported.rs` (which compiles on every target by design).
+Each name below is the name of its test. Most exist in both languages: the Rust test in `tests/` and the TypeScript test of the same name in `examples/tsx-app/tests/`. Two are lib unit tests, placed where the platform code they pin compiles: `#[cfg(test)]` inside `src/platform/apple.rs` (which compiles on macOS hosts) and inside `src/platform/unsupported.rs` (which compiles on every target by design).
 
 | Case | What must happen | Test |
 |---|---|---|

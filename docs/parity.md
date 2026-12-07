@@ -10,7 +10,7 @@ Status words:
 - **Not ported**: no field or call here, for the reason in the row.
 - **Reference only**: a react-native-share item read for names, not ported. Single-target social sheets and UI components are host-app UI, not a capability API.
 
-Rust tests are in `crates/nsh-share/tests/`, lib unit tests beside the platform code they pin, TypeScript tests in `packages/nsh-share/tests/`. A row no test or gate covers says unverified. Each bridge is compile-checked in CI, in the job that owns its target — macOS and Windows in the rust job's OS matrix, iOS, Android and web in the cross-check job; no row claims a device run.
+Rust tests are in `tests/`, lib unit tests beside the platform code they pin, TypeScript tests in `examples/tsx-app/tests/`. A row no test or gate covers says unverified. Each bridge is compile-checked in CI, in the job that owns its target — macOS and Windows in the rust job's OS matrix, iOS, Android and web in the cross-check job; no row claims a device run.
 
 ## `share_plus`: entry points
 

@@ -1,0 +1,8 @@
+{
+  "name": "nsh-share rust",
+  "id": "dev.supernsh.share.rust",
+  "version": "0.1.0",
+  "build": 1,
+  "rust": ".",
+  "root": "App"
+}

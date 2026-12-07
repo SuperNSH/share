@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { memoryBackend, Share, ShareError } from "./src";
+import { memoryBackend, Share, ShareError } from "nsh-share";
 
 const backend = memoryBackend();
 const share = new Share({ backend });

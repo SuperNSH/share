@@ -5,7 +5,7 @@ import {
   type ShareFile,
   type ShareParams,
   type ShareResult,
-} from "../src";
+} from "nsh-share";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();

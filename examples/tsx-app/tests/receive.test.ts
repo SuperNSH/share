@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { ReceiveSharingIntent, memoryBackend, type SharedMedia } from "../src";
+import { ReceiveSharingIntent, memoryBackend, type SharedMedia } from "nsh-share";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();

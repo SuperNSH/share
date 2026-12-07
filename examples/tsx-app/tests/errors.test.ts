@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { Share, asShareError, memoryBackend, shareError, type ShareErrorCode } from "../src";
+import { Share, asShareError, memoryBackend, shareError, type ShareErrorCode } from "nsh-share";
 
 const CODES: ShareErrorCode[] = [
   "ERR_SHARE_NOT_AVAILABLE",
