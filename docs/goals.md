@@ -32,7 +32,7 @@ Six stable codes, in `src/error.rs` and `tsx/errors.ts`. `tests/errors.rs` pins 
 | `ERR_SHARE_IN_PROGRESS` | A second share while a sheet is up, or a second receive while one waits. The first call is untouched and still resolves normally | The facade, every platform |
 | `ERR_SHARE_NO_ACTIVITY` | Nowhere to present: no foreground Activity on Android, no window on Windows | The Android and Windows bridges detect it; tests drive it through the fake's `fail_next_share` |
 | `ERR_SHARE_FILE_NOT_FOUND` | A listed file path does not exist | The facade stats each path off-wasm before any sheet starts; the backend-side staging step reports the same code (the fake's `fail_next_share` stands in for it) |
-| `ERR_SHARE_BACKEND` | The platform call failed with nothing more specific: the sheet invocation, staging or the JNI/objc2 call errored. A platform status code rides along when the platform gives one | Every bridge |
+| `ERR_SHARE_BACKEND` | The platform call failed with nothing more specific: the sheet invocation, staging or the JNI/objc2 call errored. Rust keeps the platform status code when the platform gives one | Every bridge |
 
 ## Edge cases
 
@@ -49,11 +49,11 @@ Each name below is the name of its test. Most exist in both languages: the Rust 
 | `missing_file_file_not_found` | A listed path that does not exist resolves `ERR_SHARE_FILE_NOT_FOUND` before any sheet starts. The facade stats it off-wasm; the fake's `fail_next_share` covers the backend-side staging path | `tests/share.rs`; `share.test.ts` |
 | `ipad_anchor_required` | On iPad a missing `share_position_origin` is `ERR_SHARE_INVALID_ARGUMENT`, because presenting without an anchor crashes. Enforced by the Apple bridge, pinned by a `#[cfg(test)]` unit test on a pure helper | `src/platform/apple.rs` (lib unit test) |
 | `cold_start_send_vs_main` | `get_initial_media` returns the `SEND` payload and an empty `Vec` for a `MAIN` launch; never an error. Facade tested through the fake; the real intent/activity read is the bridge's, CI-compile-verified | `tests/receive.rs`; `receive.test.ts` |
-| `large_file_temp_copy` | A large file is staged to a temp file and shared by a provider URI, never `file://`. The fake-side test asserts `last_params` carries the files and its comment says where the real copy lives: the Android bridge, CI-compile-verified | `tests/share.rs`; `share.test.ts` |
+| `large_file_temp_copy` | A large file is staged to a temp file and shared by a provider URI, never `file://`. The fake-side test only proves the facade passes the file list and MIME through; the real copy is the Android bridge's, CI-compile-verified | `tests/share.rs`; `share.test.ts` |
 | `no_activity_error` | No foreground Activity (Android) or no window (Windows) answers `ERR_SHARE_NO_ACTIVITY`. Facade tested through `fail_next_share`; the real detection is the bridge's | `tests/share.rs`; `share.test.ts` |
 | `web_share_unavailable_not_available` | Web without the Web Share API answers `ERR_SHARE_NOT_AVAILABLE`; a user abort (`AbortError`) answers `Dismissed`. Facade tested through the fake; the mapping is the web bridge's | `tests/share.rs`; `share.test.ts` |
 | `platform_unsupported_reports_not_available` | The unsupported target answers `is_available` false and every call `ERR_SHARE_NOT_AVAILABLE` | `src/platform/unsupported.rs` (lib unit test) |
 | `in_flight_receive_rejected` | A second receive while one waits answers `ERR_SHARE_IN_PROGRESS`; the waiting call is untouched and the delivered share still resolves it | `tests/receive.rs`; `receive.test.ts` |
 | `reset_clears_initial_media` | `reset` empties what `get_initial_media` would return, and never resolves a waiting receive | `tests/receive.rs`; `receive.test.ts` |
 
-`tests/errors.rs` and `errors.test.ts` cover the code table itself: every kind has its code and a message, a platform status is kept with its error, each code reaches the caller from a failed start and as the system's answer, and an `Unavailable` result is an answer, not an error.
+`tests/errors.rs` and `errors.test.ts` cover the code table itself: every kind has its code and a message, each code reaches the caller from a failed start and as the system's answer, and an `Unavailable` result is an answer, not an error. Rust's `ShareError` also keeps the platform status when the platform gives one; the TypeScript error carries only the code.
