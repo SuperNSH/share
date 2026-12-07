@@ -87,7 +87,7 @@ function App() {
       <Text class="text-foreground">Received</Text>
       <View class="gap-1">
         {received().map((media) => (
-          <Text key={media.path} class="text-foreground">
+          <Text class="text-foreground">
             {`${media.kind} · ${media.path}`}
           </Text>
         ))}
