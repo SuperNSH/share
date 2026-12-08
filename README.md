@@ -8,7 +8,7 @@ What it does:
 - Receives media shared into the app, including the cold-start item that launched it, and the next item while the app runs.
 - Runs one share sheet and one receive listener at a time. A second call fails with `ERR_SHARE_IN_PROGRESS` instead of stacking sheets.
 - Reports failures with stable codes such as `ERR_SHARE_FILE_NOT_FOUND` or `ERR_SHARE_NO_ACTIVITY`.
-- Exposes `#[native_module("nsh-share/native")]` with `NativeShare`, `rustBackend`, `memoryBackend`, `Share` and `ReceiveSharingIntent` in TSX.
+- Exposes the native `NativeShare` class through `#[native_module("nsh-share/native")]`, with `Share`, `ReceiveSharingIntent`, `rustBackend` and `memoryBackend` in TSX.
 
 `docs/parity.md` maps every reference API to what it does here. `docs/decisions.md` records why each choice was made.
 
@@ -100,6 +100,10 @@ const next = await receive.receive();
 ```
 
 `examples/demo` is a complete app over the memory backend. `examples/tsx-app` holds the TSX example and `nsh test` suite, and `examples/rust-app` holds the Rust example and headless test.
+
+## Platforms
+
+Outbound share runs on iOS, macOS, Android, Windows, Linux and the web. A target without a bridge answers `ERR_SHARE_NOT_AVAILABLE`. Inbound share exists on iOS and Android only, and needs the app's own share extension or `ACTION_SEND` intent filters; the crate reads what the host delivers. The bridges compile in CI but have not run on a real device or browser, so runtime behavior is unverified.
 
 ## Layout
 
