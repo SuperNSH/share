@@ -2,7 +2,7 @@
 
 nsh-share does two things. Outbound: hand text, URLs, files and images to the platform's own share sheet — `UIActivityViewController`/`NSSharingService` on Apple, the intent chooser on Android, `DataTransferManager` on Windows, the Web Share API on the web — and report what the user did. Inbound: receive what other apps share into this app, as one cold-start read plus a receive call while the app runs. The iOS share extension and the Android `ACTION_SEND` intent filters are host-app wiring; the crate reads what lands in them.
 
-One facade runs on every platform and is tested through a fake backend on every CI runner. Each bridge compiles in CI, in the job that owns its target: macOS and Windows in the rust job's OS matrix, iOS, Android and web in the cross-check job's targets. No CI runner shows a real sheet or receives a real intent.
+One facade runs on every platform and is tested through a fake backend on every CI runner. Each bridge compiles in CI, in the job that owns its target: macOS and Windows in the rust job's OS matrix, iOS in the rust job's macOS leg, Android and web in the cross-check job's targets. No CI runner shows a real sheet or receives a real intent.
 
 ## Exactly once
 
