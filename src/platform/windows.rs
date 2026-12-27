@@ -191,7 +191,7 @@ fn own_window() -> Option<HWND> {
             LPARAM(std::ptr::from_mut(&mut found) as isize),
         )
     };
-    (found != 0).then(|| HWND(found as *mut core::ffi::c_void))
+    (found != 0).then_some(HWND(found as *mut core::ffi::c_void))
 }
 
 type Job = Box<dyn FnOnce() + Send>;
