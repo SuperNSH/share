@@ -811,7 +811,10 @@ mod tests {
         let copy = folder.join("Cargo.toml");
         assert!(copy.is_file(), "{media:?}");
         assert_eq!(media.len(), 3);
-        assert_eq!(std::path::Path::new(&media[0].path), copy);
+        assert_eq!(
+            std::fs::canonicalize(&media[0].path).unwrap(),
+            std::fs::canonicalize(&copy).unwrap()
+        );
         assert_eq!(media[0].kind, SharedMediaType::File);
         assert_eq!(media[1].path, "https://nsh.dev/a");
         assert_eq!(media[1].kind, SharedMediaType::Url);
