@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { ReceiveSharingIntent, memoryBackend, type SharedMedia } from "nsh-share";
+import { OpenedInbox, ReceiveSharingIntent, memoryBackend, type SharedMedia } from "nsh-share";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
@@ -79,4 +79,70 @@ test("a media error reaches the caller with its code", async () => {
   expect(backend.listensStarted()).toBe(2);
   backend.deliverMedia(image("/cache/inbox/after.png"));
   expect(await next).toEqual(image("/cache/inbox/after.png"));
+});
+
+test("stop ends the waiting receive and frees the listener", async () => {
+  const backend = memoryBackend();
+  const intent = new ReceiveSharingIntent({ backend });
+  expect(intent.stop()).toBe(false);
+  const first = intent.receive();
+  expect(intent.stop()).toBe(true);
+  await expect(first).rejects.toMatchObject({ code: "ERR_SHARE_BACKEND" });
+  expect(backend.deliverMedia(image("/cache/inbox/late.png"))).toBe(false);
+
+  const second = intent.receive();
+  backend.deliverMedia(image("/cache/inbox/next.png"));
+  expect(await second).toEqual(image("/cache/inbox/next.png"));
+});
+
+test("canReceive is the backend's answer", async () => {
+  const backend = memoryBackend();
+  const intent = new ReceiveSharingIntent({ backend });
+  expect(await intent.canReceive()).toBe(false);
+  backend.setCanReceive(true);
+  expect(await intent.canReceive()).toBe(true);
+});
+
+function openedInbox() {
+  let files: (paths: string[]) => void = () => {};
+  let text: (text: string, subject: string) => void = () => {};
+  const inbox = new OpenedInbox(
+    {
+      files: (listener) => {
+        files = listener;
+        return () => {};
+      },
+      text: (listener) => {
+        text = listener;
+        return () => {};
+      },
+    },
+    (paths) => paths.map(image),
+  );
+  inbox.watch();
+  return { inbox, files: (paths: string[]) => files(paths), text: (value: string) => text(value, "") };
+}
+
+test("the first read waits for the files a launch announced, with the text as their message", async () => {
+  const opened = openedInbox();
+  opened.text("caption");
+  const initial = opened.inbox.initial("files");
+  setTimeout(() => opened.files(["/c/a.png", "/c/b.png"]), 500);
+  expect(await initial).toEqual([
+    { ...image("/c/a.png"), message: "caption" },
+    { ...image("/c/b.png"), message: "caption" },
+  ]);
+});
+
+test("a shared link arrives as a url, and items that came first are delivered first", async () => {
+  const opened = openedInbox();
+  opened.text(" https://nsh.dev\n");
+  opened.text("plain words");
+  const next = () =>
+    new Promise<SharedMedia | null>((resolve) => opened.inbox.wait((result) => resolve(result.ok ? result.value : null)));
+  expect(await next()).toEqual({ path: "https://nsh.dev", kind: "url", mimeType: "text/plain" });
+  expect((await next())?.path).toBe("plain words");
+  const later = next();
+  opened.files(["/c/late.png"]);
+  expect(await later).toEqual(image("/c/late.png"));
 });

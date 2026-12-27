@@ -22,19 +22,40 @@ mod windows;
 
 use std::sync::Arc;
 
-use crate::backend::Backend;
+use crate::{backend::Backend, inbox::Expected};
 
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    #[cfg(target_vendor = "apple")]
-    return Arc::new(apple::NativeBackend);
+    backend(true)
+}
+
+/// For the native module: receives only what a share extension or share target left, since
+/// TSX reads what the system opens the app with through `Application.on`.
+pub(crate) fn handoff_backend() -> Arc<dyn Backend> {
+    backend(false)
+}
+
+/// What the launch of the app announces that it was opened with.
+pub(crate) async fn launch_expectation() -> Expected {
     #[cfg(target_os = "android")]
-    return Arc::new(android::NativeBackend);
+    return android::launch_expectation().await;
+    #[cfg(not(target_os = "android"))]
+    Expected::Nothing
+}
+
+fn backend(opened: bool) -> Arc<dyn Backend> {
+    #[cfg(target_vendor = "apple")]
+    return Arc::new(apple::NativeBackend { opened });
+    #[cfg(target_os = "android")]
+    return Arc::new(android::NativeBackend { opened });
     #[cfg(target_os = "linux")]
-    return Arc::new(linux::NativeBackend);
+    return Arc::new(linux::NativeBackend { opened });
     #[cfg(target_os = "windows")]
-    return Arc::new(windows::NativeBackend);
+    return Arc::new(windows::NativeBackend { opened });
     #[cfg(target_arch = "wasm32")]
-    return Arc::new(web::NativeBackend);
+    {
+        let _ = opened;
+        Arc::new(web::NativeBackend)
+    }
     #[cfg(not(any(
         target_vendor = "apple",
         target_os = "android",
@@ -42,5 +63,8 @@ pub(crate) fn default_backend() -> Arc<dyn Backend> {
         target_os = "windows",
         target_arch = "wasm32"
     )))]
-    return Arc::new(unsupported::NativeBackend);
+    {
+        let _ = opened;
+        Arc::new(unsupported::NativeBackend)
+    }
 }

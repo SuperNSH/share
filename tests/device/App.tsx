@@ -50,7 +50,7 @@ async function cancelled(): Promise<ShareResult> {
     title: "Title",
     sharePositionOrigin: { x: 10, y: 10, width: 40, height: 40 },
   });
-  setTimeout(() => (share as unknown as { cancel(): void }).cancel(), 4000);
+  setTimeout(() => share.cancel(), 4000);
   return call;
 }
 
@@ -75,7 +75,7 @@ async function listen(): Promise<void> {
 async function main(): Promise<void> {
   report(`os ${platform.os}`);
   await attempt("available", () => share.isAvailable());
-  await attempt("can-receive", () => (receive as unknown as { canReceive(): Promise<boolean> }).canReceive());
+  await attempt("can-receive", () => receive.canReceive());
   await attempt("initial", () => receive.getInitialMedia());
   report("ready");
   await listen();

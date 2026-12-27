@@ -3,6 +3,7 @@
 use std::{
     collections::VecDeque,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use crate::{
@@ -12,6 +13,31 @@ use crate::{
 };
 
 const MAX_PENDING: usize = 64;
+const QUIET: Duration = Duration::from_millis(300);
+const LONGEST: Duration = Duration::from_secs(10);
+
+/// What the launch of the app announces, so the first read waits for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum Expected {
+    #[default]
+    Nothing,
+    Text,
+    Files,
+}
+
+impl Expected {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Expected::Nothing => "none",
+            Expected::Text => "text",
+            Expected::Files => "files",
+        }
+    }
+}
+
+fn is_text(item: &SharedMedia) -> bool {
+    matches!(item.kind, SharedMediaType::Text | SharedMediaType::Url)
+}
 
 /// Items that arrived and the one call waiting for the next of them.
 pub(crate) struct Inbox {
@@ -78,6 +104,18 @@ impl Inbox {
 
     pub(crate) fn drain(&self) -> Vec<SharedMedia> {
         self.lock().queue.drain(..).collect()
+    }
+
+    /// Whether the launch's items are all here: what was announced arrived and nothing more
+    /// came for a moment, or it has been too long.
+    pub(crate) fn settled(&self, expected: Expected, quiet: Duration, waited: Duration) -> bool {
+        let state = self.lock();
+        let here = match expected {
+            Expected::Nothing => true,
+            Expected::Text => !state.queue.is_empty(),
+            Expected::Files => state.queue.iter().any(|item| !is_text(item)),
+        };
+        (quiet >= QUIET && here) || waited >= LONGEST
     }
 
     /// How many items ever arrived, to tell when a burst has ended.
@@ -147,6 +185,21 @@ mod tests {
         assert!(first.try_recv().is_err());
         inbox.push([describe_file("/kept.png")]);
         assert_eq!(inbox.drain().len(), 1);
+    }
+
+    #[test]
+    fn the_first_read_waits_for_what_the_launch_announced() {
+        let inbox = Inbox::new();
+        let second = Duration::from_secs(1);
+        assert!(inbox.settled(Expected::Nothing, second, second));
+        assert!(!inbox.settled(Expected::Nothing, Duration::ZERO, second));
+        assert!(!inbox.settled(Expected::Files, second, second));
+        inbox.push([describe_text("caption", None)]);
+        assert!(inbox.settled(Expected::Text, second, second));
+        assert!(!inbox.settled(Expected::Files, second, second));
+        inbox.push([describe_file("/a.png")]);
+        assert!(inbox.settled(Expected::Files, second, second));
+        assert!(Inbox::new().settled(Expected::Files, Duration::ZERO, LONGEST));
     }
 
     #[test]

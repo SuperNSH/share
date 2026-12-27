@@ -161,3 +161,44 @@ test("the convenience calls carry what they are given", async () => {
   backend.deliverShare(success());
   expect((await plain).status).toBe("success");
 });
+
+test("cancel resolves the waiting share as dismissed and frees the sheet", async () => {
+  const backend = memoryBackend();
+  const share = new Share({ backend });
+  expect(share.cancel()).toBe(false);
+  const first = share.share({ text: "Hello" });
+  expect(share.cancel()).toBe(true);
+  expect((await first).status).toBe("dismissed");
+  expect(backend.cancels()).toBe(1);
+
+  const second = share.share({ text: "Again" });
+  backend.deliverShare(success());
+  expect((await second).status).toBe("success");
+});
+
+test("a share nobody answers ends as unavailable", async () => {
+  const realSet = globalThis.setTimeout;
+  const expiries: (() => void)[] = [];
+  globalThis.setTimeout = ((run: () => void) => {
+    expiries.push(run);
+    return 0;
+  }) as unknown as typeof setTimeout;
+  try {
+    const share = new Share({ backend: memoryBackend() });
+    const call = share.share({ text: "Hello" });
+    expiries.forEach((expire) => expire());
+    expect((await call).status).toBe("unavailable");
+  } finally {
+    globalThis.setTimeout = realSet;
+  }
+});
+
+test("prepare hands the files to the backend and refuses URIs", async () => {
+  const backend = memoryBackend();
+  const share = new Share({ backend });
+  await share.prepare([{ path: "/tmp/a.png" }]);
+  expect(backend.prepared()).toEqual([{ path: "/tmp/a.png" }]);
+  await expect(share.prepare([{ path: "content://media/1" }])).rejects.toMatchObject({
+    code: "ERR_SHARE_INVALID_ARGUMENT",
+  });
+});

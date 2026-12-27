@@ -1,14 +1,41 @@
-use std::{env, future::ready, os::unix::fs::PermissionsExt, process::Command};
+use std::{
+    collections::HashMap,
+    env,
+    fs::File,
+    future::ready,
+    os::{fd::OwnedFd, unix::fs::PermissionsExt},
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+
+use futures_util::StreamExt;
 
 use crate::{
     backend::{Backend, BackendFuture, MediaDone, ShareDone},
     error::{ErrorKind, ShareError},
+    files,
+    inbox::Expected,
+    opened,
     options::ShareParams,
     receive::SharedMedia,
     share::{ShareResult, ShareResultStatus},
 };
 
-pub(crate) struct NativeBackend;
+const OPENER_BOUND: Duration = Duration::from_secs(10);
+const PORTAL_BOUND: Duration = Duration::from_secs(60);
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+
+/// `opened`: whether this backend also reads what the system opens the app with.
+pub(crate) struct NativeBackend {
+    pub(crate) opened: bool,
+}
 
 fn percent_encode(value: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
@@ -32,40 +59,18 @@ fn mailto_url(params: &ShareParams) -> Result<String, ShareError> {
     if !params.mail_to_fallback_enabled {
         return Err(ShareError::new(ErrorKind::NotAvailable));
     }
-    fn content(value: &Option<String>) -> Option<&str> {
-        value.as_deref().filter(|value| !value.is_empty())
-    }
-    let text = content(&params.text);
-    let uri = content(&params.uri);
-    if !params.files.is_empty() && text.is_none() && uri.is_none() {
+    let body = params.body();
+    if !params.files.is_empty() && body.is_none() {
         return Err(ShareError::new(ErrorKind::NotAvailable));
     }
-    let subject = content(&params.subject).or(content(&params.title));
-
-    let mut body = String::new();
-    if let Some(text) = text {
-        body.push_str(text);
-    }
-    if let Some(uri) = uri {
-        if !body.is_empty() {
-            body.push('\n');
-        }
-        body.push_str(uri);
-    }
-
-    let mut query = String::new();
-    if let Some(subject) = subject {
-        query.push_str("subject=");
-        query.push_str(&percent_encode(subject));
-    }
-    if !body.is_empty() {
-        if !query.is_empty() {
-            query.push('&');
-        }
-        query.push_str("body=");
-        query.push_str(&percent_encode(&body));
-    }
-    Ok(format!("mailto:?{query}"))
+    let query: Vec<String> = [
+        ("subject", params.subject_line()),
+        ("body", body.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some(format!("{key}={}", percent_encode(value?))))
+    .collect();
+    Ok(format!("mailto:?{}", query.join("&")))
 }
 
 fn in_path(name: &str) -> bool {
@@ -80,51 +85,259 @@ fn in_path(name: &str) -> bool {
     })
 }
 
+fn composed(raw: String) -> Result<ShareResult, ShareError> {
+    Ok(ShareResult {
+        raw,
+        status: ShareResultStatus::Unavailable,
+    })
+}
+
+/// Starts the program that hands a message to the mail client, and reports its failure. One
+/// that is still running after `bound` is the mail client itself.
+fn wait_for_opener(
+    command: &mut Command,
+    raw: String,
+    bound: Duration,
+    done: ShareDone,
+) -> Result<(), ShareError> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| ShareError::new(ErrorKind::Backend))?;
+    let (exited, exit) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = exited.send(child.wait());
+    });
+    thread::spawn(move || {
+        done(match exit.recv_timeout(bound) {
+            Ok(Ok(status)) if status.success() => composed(raw),
+            Ok(Ok(status)) => Err(ShareError::new(ErrorKind::Backend)
+                .with_status(i64::from(status.code().unwrap_or(-1)))),
+            Err(mpsc::RecvTimeoutError::Timeout) => composed(raw),
+            _ => Err(ShareError::new(ErrorKind::Backend)),
+        });
+    });
+    Ok(())
+}
+
+/// Asks the desktop's mail portal for a new message; its answer code, as the portal gives it.
+async fn portal_email(
+    subject: Option<String>,
+    body: Option<String>,
+    attachments: Vec<OwnedFd>,
+) -> zbus::Result<u32> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let connection = zbus::Connection::session().await?;
+    let token = format!(
+        "nsh_share_{}_{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let sender = connection
+        .unique_name()
+        .map(|name| name.trim_start_matches(':').replace('.', "_"))
+        .unwrap_or_default();
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .member("Response")
+        .path(format!("{PORTAL_PATH}/request/{sender}/{token}"))
+        .build()?;
+    let mut answers = zbus::MessageStream::for_match_rule(rule, &connection, None).await?;
+    let mut options: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
+    options.insert("handle_token", zbus::Variant::from(token));
+    if let Some(subject) = subject {
+        options.insert("subject", zbus::Variant::from(subject));
+    }
+    if let Some(body) = body {
+        options.insert("body", zbus::Variant::from(body));
+    }
+    let attachments: Vec<zbus::Fd<'_>> = attachments.into_iter().map(zbus::Fd::from).collect();
+    options.insert("attachment_fds", zbus::Variant::from(attachments));
+    connection
+        .call_method(
+            Some(PORTAL),
+            PORTAL_PATH,
+            Some("org.freedesktop.portal.Email"),
+            "ComposeEmail",
+            &("", options),
+        )
+        .await?;
+    let Some(answer) = answers.next().await else {
+        return Err(zbus::Error::Failure("the portal gave no answer".into()));
+    };
+    let (code, _): (u32, HashMap<String, zbus::OwnedVariant>) = answer?.body().deserialize()?;
+    Ok(code)
+}
+
+fn xdg_email(params: &ShareParams, attachments: &[PathBuf]) -> Command {
+    let mut command = Command::new("xdg-email");
+    if let Some(subject) = params.subject_line() {
+        command.arg("--subject").arg(subject);
+    }
+    if let Some(body) = params.body() {
+        command.arg("--body").arg(body);
+    }
+    for path in attachments {
+        command.arg("--attach").arg(path);
+    }
+    command
+}
+
+/// Files go to the mail portal as attachments, else to `xdg-email`.
+fn compose(params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
+    if !params.mail_to_fallback_enabled {
+        return Err(ShareError::new(ErrorKind::NotAvailable));
+    }
+    let params = params.clone();
+    thread::Builder::new()
+        .name("nsh-share-mail".to_owned())
+        .spawn(move || send_mail(&params, done))
+        .map(drop)
+        .map_err(|_| ShareError::new(ErrorKind::Backend))
+}
+
+fn attachment_paths(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
+    let renamed = params
+        .file_name_overrides
+        .iter()
+        .any(|name| !name.is_empty());
+    if renamed {
+        let root = files::staging_root(&env::temp_dir());
+        let (_, staged) = files::stage(&root, &params.files, &params.file_name_overrides)?;
+        return Ok(staged.into_iter().map(|file| file.path).collect());
+    }
+    params
+        .files
+        .iter()
+        .map(|file| {
+            std::path::absolute(&file.path).map_err(|_| ShareError::new(ErrorKind::FileNotFound))
+        })
+        .collect()
+}
+
+fn send_mail(params: &ShareParams, done: ShareDone) {
+    let opened = attachment_paths(params).and_then(|paths| {
+        let files: Result<Vec<OwnedFd>, _> = paths
+            .iter()
+            .map(|path| File::open(path).map(OwnedFd::from))
+            .collect();
+        let files = files.map_err(|_| ShareError::new(ErrorKind::FileNotFound))?;
+        Ok((paths, files))
+    });
+    let (paths, attachments) = match opened {
+        Ok(opened) => opened,
+        Err(error) => return done(Err(error)),
+    };
+    let subject = params.subject_line().map(str::to_owned);
+    let body = params.body();
+    let (answered, answer) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = answered.send(zbus::block_on(portal_email(subject, body, attachments)));
+    });
+    match answer.recv_timeout(PORTAL_BOUND) {
+        Ok(Ok(0)) | Err(mpsc::RecvTimeoutError::Timeout) => done(composed(String::new())),
+        Ok(Ok(1)) => done(Ok(ShareResult {
+            raw: String::new(),
+            status: ShareResultStatus::Dismissed,
+        })),
+        Ok(Ok(code)) => done(Err(
+            ShareError::new(ErrorKind::Backend).with_status(i64::from(code))
+        )),
+        // No portal: the older tool can attach files too.
+        _ if in_path("xdg-email") => {
+            let done = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+            let again = std::sync::Arc::clone(&done);
+            let take = move |answer| {
+                let done = again.lock().ok().and_then(|mut done| done.take());
+                if let Some(done) = done {
+                    done(answer);
+                }
+            };
+            let mut command = xdg_email(params, &paths);
+            if let Err(error) =
+                wait_for_opener(&mut command, String::new(), OPENER_BOUND, Box::new(take))
+                && let Some(done) = done.lock().ok().and_then(|mut done| done.take())
+            {
+                done(Err(error));
+            }
+        }
+        _ => done(Err(ShareError::new(ErrorKind::NotAvailable))),
+    }
+}
+
 impl Backend for NativeBackend {
     fn is_available(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
         Box::pin(ready(Ok::<bool, ShareError>(in_path("xdg-open"))))
     }
 
     fn can_receive(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
-        Box::pin(ready(Ok::<bool, ShareError>(false)))
+        Box::pin(ready(Ok(self.opened && opened::running())))
     }
 
     fn start_share(&self, params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
-        let url = mailto_url(params)?;
-        match Command::new("xdg-open").arg(&url).spawn() {
-            Ok(_child) => {
-                done(Ok(ShareResult {
-                    raw: url,
-                    status: ShareResultStatus::Unavailable,
-                }));
-                Ok(())
-            }
-            Err(_) => Err(ShareError::new(ErrorKind::Backend)),
+        if !params.files.is_empty() {
+            return compose(params, done);
         }
+        let url = mailto_url(params)?;
+        wait_for_opener(
+            Command::new("xdg-open").arg(&url),
+            url.clone(),
+            OPENER_BOUND,
+            done,
+        )
     }
 
     fn cancel_share(&self) {}
 
     fn get_initial_media(&self) -> BackendFuture<'_, Result<Vec<SharedMedia>, ShareError>> {
-        Box::pin(ready(Ok::<Vec<SharedMedia>, ShareError>(Vec::new())))
+        let opened = self.opened;
+        Box::pin(async move {
+            Ok(if opened {
+                opened::initial(Expected::Nothing).await
+            } else {
+                Vec::new()
+            })
+        })
     }
 
-    fn start_listen(&self, _done: MediaDone) -> Result<(), ShareError> {
-        Err(ShareError::new(ErrorKind::NotAvailable))
+    fn start_listen(&self, done: MediaDone) -> Result<(), ShareError> {
+        if !self.opened {
+            return Err(ShareError::new(ErrorKind::NotAvailable));
+        }
+        opened::listen(done)
     }
 
-    fn stop_listen(&self) {}
+    fn stop_listen(&self) {
+        if self.opened {
+            opened::stop();
+        }
+    }
+
+    fn reset(&self) {
+        opened::INBOX.drain();
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
+    use std::{
+        collections::HashMap,
+        future::Future,
+        io::Read,
+        os::fd::AsFd,
+        process::Command,
+        sync::{Arc, Mutex, mpsc},
+        time::Duration,
+    };
 
     use super::{
-        Backend, ErrorKind, NativeBackend, ShareDone, ShareError, ShareParams, in_path, mailto_url,
-        percent_encode,
+        Backend, ErrorKind, NativeBackend, ShareDone, ShareError, ShareParams, ShareResultStatus,
+        compose, in_path, mailto_url, percent_encode,
     };
-    use crate::options::ShareFile;
+    use crate::{options::ShareFile, share::ShareResult};
 
     fn run<F: Future>(future: F) -> F::Output {
         tokio::runtime::Builder::new_current_thread()
@@ -229,7 +442,7 @@ mod tests {
 
     #[test]
     fn start_share_refusals_answer_err_and_never_call_done() {
-        let backend = NativeBackend;
+        let backend = NativeBackend { opened: true };
         let refusals = [
             ShareParams {
                 mail_to_fallback_enabled: false,
@@ -237,6 +450,7 @@ mod tests {
                 ..ShareParams::default()
             },
             ShareParams {
+                mail_to_fallback_enabled: false,
                 files: vec![ShareFile {
                     path: "/tmp/photo.png".into(),
                     mime_type: None,
@@ -256,14 +470,165 @@ mod tests {
     }
 
     #[test]
-    fn receiving_is_off_on_linux() {
-        let backend = NativeBackend;
+    fn receiving_needs_a_running_app_on_linux() {
+        let backend = NativeBackend { opened: true };
         assert!(!run(backend.can_receive()).unwrap());
         assert!(run(backend.get_initial_media()).unwrap().is_empty());
         assert_eq!(
             backend.start_listen(Box::new(|_| {})).unwrap_err().kind(),
             ErrorKind::NotAvailable
         );
+    }
+
+    fn opened_with(script: &str, bound: Duration) -> Result<ShareResult, ShareError> {
+        let (sent, received) = mpsc::channel();
+        super::wait_for_opener(
+            Command::new("sh").args(["-c", script]),
+            "mailto:?body=x".to_owned(),
+            bound,
+            Box::new(move |answer| {
+                let _ = sent.send(answer);
+            }),
+        )
+        .unwrap();
+        received.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
+    #[test]
+    fn an_opener_that_fails_is_reported_and_one_that_stays_open_is_left_running() {
+        let long = Duration::from_secs(10);
+        let opened = opened_with("exit 0", long).unwrap();
+        assert_eq!(opened.status, ShareResultStatus::Unavailable);
+        assert_eq!(opened.raw, "mailto:?body=x");
+        let failed = opened_with("exit 3", long).unwrap_err();
+        assert_eq!(failed.code(), "ERR_SHARE_BACKEND");
+        assert_eq!(failed.status(), Some(3));
+        let still = opened_with("sleep 5", Duration::from_millis(100)).unwrap();
+        assert_eq!(still.status, ShareResultStatus::Unavailable);
+    }
+
+    #[derive(Clone, Default)]
+    struct Portal {
+        code: u32,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.portal.Email")]
+    impl Portal {
+        async fn compose_email(
+            &self,
+            _parent_window: String,
+            options: HashMap<String, zbus::OwnedVariant>,
+            #[zbus(header)] header: zbus::message::Header<'_>,
+            #[zbus(connection)] connection: &zbus::Connection,
+        ) -> zbus::fdo::Result<zbus::OwnedObjectPath> {
+            let failed =
+                |error: &dyn std::fmt::Display| zbus::fdo::Error::Failed(error.to_string());
+            let text = |key: &str| {
+                options
+                    .get(key)
+                    .and_then(|value| <&str>::try_from(value).ok())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let mut seen = vec![text("subject"), text("body")];
+            if let Some(value) = options.get("attachment_fds") {
+                let array = <&zbus::Array<'_>>::try_from(value).map_err(|error| failed(&error))?;
+                for item in array.inner() {
+                    if let zbus::Variant::Fd(fd) = item {
+                        let fd = fd.as_fd().try_clone_to_owned().map_err(|e| failed(&e))?;
+                        let mut content = String::new();
+                        std::fs::File::from(fd)
+                            .read_to_string(&mut content)
+                            .map_err(|error| failed(&error))?;
+                        seen.push(content);
+                    }
+                }
+            }
+            *self.seen.lock().unwrap() = seen;
+            let sender = header.sender().map(ToString::to_string).unwrap_or_default();
+            let path = format!(
+                "/org/freedesktop/portal/desktop/request/{}/{}",
+                sender.trim_start_matches(':').replace('.', "_"),
+                text("handle_token")
+            );
+            connection
+                .emit_signal(
+                    Some(sender.as_str()),
+                    path.as_str(),
+                    "org.freedesktop.portal.Request",
+                    "Response",
+                    &(self.code, HashMap::<String, zbus::Variant<'_>>::new()),
+                )
+                .await
+                .map_err(|error| failed(&error))?;
+            zbus::OwnedObjectPath::try_from(path).map_err(|error| failed(&error))
+        }
+    }
+
+    #[test]
+    #[ignore = "claims the portal's name: run under dbus-run-session"]
+    fn files_reach_the_mail_portal_as_attachments() {
+        let portal = Portal::default();
+        let service = zbus::block_on(async {
+            zbus::connection::Builder::session()
+                .name("org.freedesktop.portal.Desktop")
+                .serve_at("/org/freedesktop/portal/desktop", portal.clone())
+                .build()
+                .await
+        })
+        .unwrap();
+        let file = std::env::temp_dir().join(format!("nsh-share-portal-{}", std::process::id()));
+        std::fs::write(&file, "attached bytes").unwrap();
+        let params = ShareParams {
+            subject: Some("Report".into()),
+            text: Some("Numbers".into()),
+            files: vec![ShareFile {
+                path: file.to_string_lossy().into_owned(),
+                mime_type: None,
+            }],
+            ..ShareParams::default()
+        };
+        let share = |params: &ShareParams| {
+            let (sent, received) = mpsc::channel();
+            compose(
+                params,
+                Box::new(move |answer| {
+                    let _ = sent.send(answer);
+                }),
+            )
+            .unwrap();
+            received.recv_timeout(Duration::from_secs(30)).unwrap()
+        };
+        assert_eq!(
+            share(&params).unwrap().status,
+            ShareResultStatus::Unavailable
+        );
+        assert_eq!(
+            *portal.seen.lock().unwrap(),
+            ["Report", "Numbers", "attached bytes"]
+        );
+        drop(service);
+        for (code, expected) in [(1, Ok(ShareResultStatus::Dismissed)), (2, Err(2))] {
+            let portal = Portal {
+                code,
+                ..Portal::default()
+            };
+            let service = zbus::block_on(async {
+                zbus::connection::Builder::session()
+                    .name("org.freedesktop.portal.Desktop")
+                    .serve_at("/org/freedesktop/portal/desktop", portal)
+                    .build()
+                    .await
+            })
+            .unwrap();
+            let answer = share(&params)
+                .map(|result| result.status)
+                .map_err(|error| error.status().unwrap_or_default());
+            assert_eq!(answer, expected);
+            drop(service);
+        }
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

@@ -62,9 +62,15 @@ use crate::{
 };
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
-use crate::inbox::Inbox;
+use crate::{
+    inbox::Expected,
+    opened::{self, INBOX},
+};
 
-pub(crate) struct NativeBackend;
+/// `opened`: whether this backend also reads what the system opens the app with.
+pub(crate) struct NativeBackend {
+    pub(crate) opened: bool,
+}
 
 static CANCELS: AtomicU64 = AtomicU64::new(0);
 
@@ -118,11 +124,7 @@ fn mac_rect(origin: Option<Rect>, bounds: Rect, flipped: bool) -> Rect {
 }
 
 fn share_subject(params: &ShareParams) -> Option<String> {
-    [&params.subject, &params.title]
-        .into_iter()
-        .flatten()
-        .find(|text| !text.is_empty())
-        .cloned()
+    params.subject_line().map(str::to_owned)
 }
 
 fn stage(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
@@ -136,13 +138,6 @@ fn stage(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
 
 fn file_url(path: &std::path::Path) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
-}
-
-/// A local picture for the sheet's header; anything else is ignored.
-fn thumbnail_path(params: &ShareParams) -> Option<PathBuf> {
-    let value = params.preview_thumbnail.as_deref()?;
-    let path = PathBuf::from(value.strip_prefix("file://").unwrap_or(value));
-    path.is_file().then_some(path)
 }
 
 fn share_items(params: &ShareParams, staged: &[PathBuf]) -> Retained<NSMutableArray> {
@@ -305,9 +300,6 @@ fn read_handoff() -> Vec<SharedMedia> {
     defaults.removeObjectForKey(&NSString::from_str(MESSAGE_KEY));
     media
 }
-
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-static INBOX: Inbox = Inbox::new();
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn watch_activation() {
@@ -496,7 +488,7 @@ define_class!(
 fn describe_first_item(params: &ShareParams, items: &NSMutableArray) {
     let subject = share_subject(params);
     let title = params.title.as_deref().filter(|title| !title.is_empty());
-    let thumbnail = thumbnail_path(params);
+    let thumbnail = params.thumbnail_path();
     if subject.is_none() && thumbnail.is_none() {
         return;
     }
@@ -736,7 +728,7 @@ fn sheet_slot() -> std::sync::MutexGuard<'static, Option<Retained<PickerDelegate
 
 #[cfg(target_os = "macos")]
 fn describe_first_item(params: &ShareParams, items: &NSMutableArray) {
-    let Some(path) = thumbnail_path(params) else {
+    let Some(path) = params.thumbnail_path() else {
         return;
     };
     // why: the preview item exists from macOS 13.
@@ -875,9 +867,15 @@ impl Backend for NativeBackend {
     fn get_initial_media(&self) -> BackendFuture<'_, Result<Vec<SharedMedia>, ShareError>> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
-            let mut media = INBOX.drain();
-            media.extend(read_handoff());
-            Box::pin(ready(Ok(media)))
+            let opened = self.opened;
+            Box::pin(async move {
+                INBOX.push(read_handoff());
+                Ok(if opened {
+                    opened::initial(Expected::Nothing).await
+                } else {
+                    INBOX.drain()
+                })
+            })
         }
         #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         Box::pin(ready(Ok(Vec::new())))
@@ -887,20 +885,29 @@ impl Backend for NativeBackend {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
             watch_activation();
+            if self.opened {
+                opened::watch();
+            }
             INBOX.push(read_handoff());
             INBOX.wait(done)
         }
         #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         {
-            let _ = done;
+            let _ = (done, self.opened);
             Err(ShareError::new(ErrorKind::NotAvailable))
         }
     }
 
     fn stop_listen(&self) {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
-        if let Some(waiter) = INBOX.take_waiter() {
-            waiter(Err(ShareError::new(ErrorKind::Backend)));
+        opened::stop();
+    }
+
+    fn reset(&self) {
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        {
+            read_handoff();
+            INBOX.drain();
         }
     }
 }

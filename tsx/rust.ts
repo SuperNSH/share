@@ -1,3 +1,5 @@
+import { platform } from "nsh";
+import { Application } from "nsh/desktop";
 import {
   NativeShare,
   type NativeRect,
@@ -7,7 +9,8 @@ import {
 } from "nsh-share/native";
 import type { Result2, ShareBackend } from "./backend";
 import { asShareError, type ShareError } from "./errors";
-import type { ShareParams, ShareResult, ShareResultStatus, SharedMedia } from "./options";
+import { OpenedInbox, type Expected, type OpenedSource } from "./opened";
+import type { ShareFile, ShareParams, ShareResult, ShareResultStatus, SharedMedia } from "./options";
 
 export function rustBackend(): ShareBackend {
   return new RustBackend();
@@ -28,8 +31,8 @@ function nativeParams(params: ShareParams): NativeShareParams {
   return result;
 }
 
-function nativeFiles(files: ShareParams["files"]): NativeShareFile[] {
-  return (files ?? []).map((file) => ({ path: file.path, mimeType: file.mimeType ?? null }));
+function nativeFiles(files: ShareFile[]): NativeShareFile[] {
+  return files.map((file) => ({ path: file.path, mimeType: file.mimeType ?? null }));
 }
 
 function nativeRect(rect: NonNullable<ShareParams["sharePositionOrigin"]>): NativeRect {
@@ -40,6 +43,20 @@ function asShareResult(result: NativeShareResult): ShareResult {
   return { raw: result.raw, status: result.status as ShareResultStatus };
 }
 
+const applicationEvents: OpenedSource = {
+  files: (listener) => Application.on("openFiles", ({ paths }) => listener([...paths])),
+  text: (listener) => Application.on("openText", ({ text, subject }) => listener(text, subject)),
+};
+
+let inbox: OpenedInbox | null = null;
+let pulling = false;
+
+function openedInbox(native: NativeShare): OpenedInbox | null {
+  if (platform.os === "web") return null;
+  inbox ??= new OpenedInbox(applicationEvents, (paths) => native.describe(paths) as SharedMedia[]);
+  return inbox;
+}
+
 class RustBackend implements ShareBackend {
   private readonly native = new NativeShare();
 
@@ -48,7 +65,7 @@ class RustBackend implements ShareBackend {
   }
 
   canReceive(): Promise<boolean> {
-    return Promise.resolve(false);
+    return this.settle(() => this.native.canReceive());
   }
 
   startShare(params: ShareParams, done: (result: Result2<ShareResult, ShareError>) => void): void {
@@ -59,20 +76,62 @@ class RustBackend implements ShareBackend {
   }
 
   cancelShare(): void {
+    this.native.cancel();
+  }
+
+  prepare(files: ShareFile[]): Promise<void> {
+    return this.settle(() => this.native.prepare(nativeFiles(files)));
   }
 
   getInitialMedia(): Promise<SharedMedia[]> {
-    return this.settle(async () => (await this.native.getInitialMedia()) as SharedMedia[]);
+    return this.settle(async () => {
+      const handoff = (await this.native.getInitialMedia()) as SharedMedia[];
+      const opened = openedInbox(this.native);
+      if (opened === null) return handoff;
+      opened.watch();
+      const expected = (await this.native.expectsShare()) as Expected;
+      return [...handoff, ...(await opened.initial(expected))];
+    });
   }
 
   startListen(done: (result: Result2<SharedMedia, ShareError>) => void): void {
-    this.native.receive().then(
-      (media) => done({ ok: true, value: media as SharedMedia }),
-      (error: unknown) => done({ ok: false, error: asShareError(error) }),
-    );
+    const opened = openedInbox(this.native);
+    if (opened === null) {
+      this.native.receive().then(
+        (media) => done({ ok: true, value: media as SharedMedia }),
+        (error: unknown) => done({ ok: false, error: asShareError(error) }),
+      );
+      return;
+    }
+    opened.wait(done);
+    if (opened.waiting()) this.pullHandoff(opened);
   }
 
   stopListen(): void {
+    inbox?.stop();
+    this.native.stop();
+  }
+
+  reset(): void {
+    inbox?.clear();
+    this.native.reset();
+  }
+
+  /** What a share extension left comes through the native module, into the same queue. */
+  private pullHandoff(opened: OpenedInbox): void {
+    if (pulling) return;
+    pulling = true;
+    this.native.receive().then(
+      (media) => {
+        pulling = false;
+        opened.push([media as SharedMedia]);
+      },
+      (error: unknown) => {
+        pulling = false;
+        const failure = asShareError(error);
+        if (failure.code !== "ERR_SHARE_NOT_AVAILABLE") opened.fail(failure);
+      },
+    );
   }
 
   private async settle<T>(operation: () => Promise<T>): Promise<T> {

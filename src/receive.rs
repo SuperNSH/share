@@ -74,6 +74,14 @@ impl ReceiveSharingIntent {
             .clone()
     }
 
+    /// The native module's: it receives only share extension and share target items.
+    pub(crate) fn handoff() -> Self {
+        static HANDOFF: OnceLock<ReceiveSharingIntent> = OnceLock::new();
+        HANDOFF
+            .get_or_init(|| Self::from_arc(crate::platform::handoff_backend()))
+            .clone()
+    }
+
     pub fn with_backend(backend: Arc<dyn Backend>) -> Self {
         Self::from_arc(backend)
     }
@@ -129,7 +137,31 @@ impl ReceiveSharingIntent {
         answer.unwrap_or_else(|_| Err(ShareError::new(ErrorKind::Backend)))
     }
 
+    pub async fn can_receive(&self) -> Result<bool, ShareError> {
+        self.shared.backend.can_receive().await
+    }
+
+    /// Ends the waiting `receive` with a backend error. `false` when nothing was waiting.
+    pub fn stop(&self) -> bool {
+        let sender = {
+            let mut gate = self.shared.gate();
+            let waiting = gate.waiting.take();
+            if waiting.is_some() {
+                gate.busy = false;
+            }
+            waiting.map(|(_, sender)| sender)
+        };
+        let Some(sender) = sender else {
+            return false;
+        };
+        self.shared.backend.stop_listen();
+        let _ = sender.send(Err(ShareError::new(ErrorKind::Backend)));
+        true
+    }
+
+    /// Forgets the initial media, here and in the platform.
     pub fn reset(&self) {
+        self.shared.backend.reset();
         *self.shared.initial() = Some(Vec::new());
     }
 }
@@ -174,6 +206,54 @@ impl Drop for Owner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_reaches_the_backend_so_a_new_listener_sees_nothing_old() {
+        let fake = FakeBackend::new();
+        fake.set_initial_media(vec![image("/tmp/inbox/old.png")]);
+        let first = ReceiveSharingIntent::with_backend(Arc::new(fake.clone()));
+        run(async {
+            assert_eq!(first.get_initial_media().await.unwrap().len(), 1);
+            first.reset();
+            let second = ReceiveSharingIntent::with_backend(Arc::new(fake.clone()));
+            assert!(second.get_initial_media().await.unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn stop_ends_the_waiting_receive_and_frees_the_listener() {
+        let fake = FakeBackend::new();
+        let receive = ReceiveSharingIntent::with_backend(Arc::new(fake.clone()));
+        run(async {
+            assert!(!receive.stop());
+            let call = tokio::spawn({
+                let receive = receive.clone();
+                async move { receive.receive().await }
+            });
+            settle(|| fake.listens_started() == 1).await;
+            assert!(receive.stop());
+            let error = call.await.unwrap().unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Backend);
+            let again = tokio::spawn({
+                let receive = receive.clone();
+                async move { receive.receive().await }
+            });
+            settle(|| fake.listens_started() == 2).await;
+            assert!(receive.stop());
+            assert!(again.await.unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn can_receive_is_the_backends_answer() {
+        let fake = FakeBackend::new();
+        let receive = ReceiveSharingIntent::with_backend(Arc::new(fake.clone()));
+        run(async {
+            assert!(!receive.can_receive().await.unwrap());
+            fake.set_can_receive(Ok(true));
+            assert!(receive.can_receive().await.unwrap());
+        });
+    }
 
     use std::{
         future::{Future, ready},

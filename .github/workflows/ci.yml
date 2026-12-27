@@ -74,6 +74,9 @@ jobs:
       - run: cargo clippy -p nsh-share --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test -p nsh-share --all-features --no-fail-fast
+      - name: Attach files through a mail portal
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- cargo test -p nsh-share --all-features --lib mail_portal -- --ignored
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
@@ -203,6 +206,14 @@ jobs:
           export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
           export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
           cargo test --target wasm32-unknown-unknown --test web
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The demo builds for the web
+        working-directory: examples/demo
+        run: nsh package App.tsx --target web --app-version 0.1.0 --build 1 --out "$RUNNER_TEMP/web"
 
   android:
     name: device (android ${{ matrix.api-level }} emulator)

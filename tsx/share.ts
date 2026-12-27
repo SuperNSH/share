@@ -7,10 +7,13 @@ export interface ShareArgs {
   backend?: ShareBackend;
 }
 
+const LONGEST_SHARE = 600_000;
+
 export class Share {
   private readonly backend: ShareBackend;
   private owner: number | null = null;
   private nextGeneration = 0;
+  private pending: ((result: Result2<ShareResult, ShareError>) => void) | null = null;
 
   constructor(options: ShareArgs = {}) {
     this.backend = options.backend ?? rustBackend();
@@ -28,19 +31,36 @@ export class Share {
     this.nextGeneration += 1;
     this.owner = generation;
     return new Promise<ShareResult>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = (result: Result2<ShareResult, ShareError>) => {
         if (this.owner !== generation) return;
         this.owner = null;
+        this.pending = null;
+        clearTimeout(timer);
         if (result.ok) resolve(result.value);
         else reject(asShareError(result.error));
       };
+      this.pending = done;
+      timer = setTimeout(() => done({ ok: true, value: { raw: "", status: "unavailable" } }), LONGEST_SHARE);
       try {
         this.backend.startShare(params, done);
       } catch (error: unknown) {
-        if (this.owner === generation) this.owner = null;
-        reject(asShareError(error));
+        done({ ok: false, error: asShareError(error) });
       }
     });
+  }
+
+  cancel(): boolean {
+    const done = this.pending;
+    if (done === null) return false;
+    done({ ok: true, value: { raw: "", status: "dismissed" } });
+    this.backend.cancelShare();
+    return true;
+  }
+
+  async prepare(files: ShareFile[]): Promise<void> {
+    if (files.some(isUri)) throw shareError("ERR_SHARE_INVALID_ARGUMENT");
+    await this.backend.prepare?.(files);
   }
 
   shareUri(uri: string, title?: string): Promise<ShareResult> {
@@ -59,10 +79,9 @@ function invalidShare(params: ShareParams): ShareErrorCode | undefined {
   if (!hasText && !hasUri && files.length === 0) {
     return "ERR_SHARE_INVALID_ARGUMENT";
   }
-  for (const file of files) {
-    if (file.path.includes("://") || file.path.startsWith("file:")) {
-      return "ERR_SHARE_INVALID_ARGUMENT";
-    }
-  }
-  return undefined;
+  return files.some(isUri) ? "ERR_SHARE_INVALID_ARGUMENT" : undefined;
+}
+
+function isUri(file: ShareFile): boolean {
+  return file.path.includes("://") || file.path.startsWith("file:");
 }

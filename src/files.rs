@@ -178,6 +178,30 @@ pub(crate) fn valid_mime(mime: &str) -> Option<&str> {
     (mime.len() <= 127 && token(kind) && token(subtype)).then_some(mime)
 }
 
+/// One type that covers every file: the type itself, `image/*`, or `*/*`.
+pub(crate) fn common_type(mimes: &[Option<String>]) -> String {
+    let mut known = mimes
+        .iter()
+        .map(|mime| mime.as_deref().unwrap_or("application/octet-stream"));
+    let Some(first) = known.next() else {
+        return "text/plain".to_owned();
+    };
+    let kind = |mime: &str| mime.split('/').next().unwrap_or_default().to_owned();
+    let mut same = true;
+    let mut same_kind = true;
+    for mime in known {
+        same &= mime == first;
+        same_kind &= kind(mime) == kind(first);
+    }
+    if same {
+        first.to_owned()
+    } else if same_kind {
+        format!("{}/*", kind(first))
+    } else {
+        "*/*".to_owned()
+    }
+}
+
 pub(crate) fn media_kind(mime: Option<&str>) -> SharedMediaType {
     match mime
         .and_then(|mime| mime.split_once('/'))
@@ -410,6 +434,22 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(&stages).unwrap().count(), KEPT_STAGES);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn several_files_get_the_narrowest_common_type() {
+        let types = |list: &[&str]| {
+            common_type(
+                &list
+                    .iter()
+                    .map(|mime| Some((*mime).to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(types(&["image/png"]), "image/png");
+        assert_eq!(types(&["image/png", "image/jpeg"]), "image/*");
+        assert_eq!(types(&["image/png", "text/plain"]), "*/*");
+        assert_eq!(types(&[]), "text/plain");
     }
 
     #[test]

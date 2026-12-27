@@ -5,6 +5,16 @@
   "build": 1,
   "entry": "App.tsx",
   "capabilities": {},
+  "fileTypes": [
+    {
+      "name": "Shared",
+      "extensions": ["txt", "png", "jpg", "pdf"],
+      "mimeTypes": ["text/plain", "image/png", "image/jpeg", "application/pdf"]
+    }
+  ],
+  "ios": {
+    "infoPlist": { "NSPhotoLibraryAddUsageDescription": "Saves shared images to your library." }
+  },
   "dependencies": {
     "nsh-share": { "path": "../.." }
   }
