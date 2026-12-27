@@ -1,6 +1,6 @@
 import { mount, platform, Scroll, signal, Text, View } from "nsh";
-import { writeFile } from "fs/promises";
-import { homedir } from "os";
+import { mkdir, writeFile } from "fs/promises";
+import process from "process";
 import { asShareError, ReceiveSharingIntent, Share, type ShareResult } from "nsh-share";
 
 const share = new Share();
@@ -26,13 +26,15 @@ async function outcome(name: string, run: () => Promise<ShareResult>): Promise<v
     report(`${name} ${result.status}`);
     report(`${name} raw ${result.raw}`);
   } catch (error: unknown) {
-    report(`${name} ${asShareError(error).code}`);
+    report(`${name} ${asShareError(error).code} ${String(error)}`);
   }
 }
 
 async function shareFiles(): Promise<ShareResult> {
-  const first = `${homedir()}/probe-one.txt`;
-  const second = `${homedir()}/probe-two.txt`;
+  const root = `${process.dataDir}/probe`;
+  await mkdir(root, { recursive: true });
+  const first = `${root}/probe-one.txt`;
+  const second = `${root}/probe-two.txt`;
   await writeFile(first, "one");
   await writeFile(second, "two");
   return share.share({

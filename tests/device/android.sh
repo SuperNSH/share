@@ -9,6 +9,7 @@ failures=0
 fail() {
   echo "::error::$1"
   failures=$((failures + 1))
+  adb logcat -d | grep -E "SHARETEST|[WE] nsh|shared file|SecurityException|Permission Denial" | tail -n 30
 }
 
 log() {
@@ -25,7 +26,6 @@ wait_log() {
     sleep 1
   done
   fail "no log line matched: $pattern"
-  log | tail -n 40
   return 1
 }
 
@@ -55,9 +55,15 @@ send_stream() {
   adb shell am start -a android.intent.action.SEND -t "$1" --eu android.intent.extra.STREAM "$2" --grant-read-uri-permission -n "$activity" 2>&1
 }
 
+# why: am does not copy EXTRA_STREAM into the clip data as apps do, so only a data URI carries the grant.
+send_media() {
+  adb shell am start -a android.intent.action.SEND -t image/png -d "$1" --eu android.intent.extra.STREAM "$1" --grant-read-uri-permission -n "$activity" 2>&1
+}
+
 tap_text() {
-  local bounds x1 y1 x2 y2 i
-  for ((i = 0; i < 4; i++)); do
+  local bounds x1 y1 x2 y2 i width height
+  read -r width height <<< "$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n 1 | tr 'x' ' ')"
+  for ((i = 0; i < 6; i++)); do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
     bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -F "text=\"$1\"" | head -n 1 | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"')
     if [ -n "$bounds" ]; then
@@ -65,11 +71,12 @@ tap_text() {
       adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
       return 0
     fi
-    adb shell input swipe 500 1500 500 700 300
+    adb shell input swipe $((width / 2)) $((height * 9 / 10)) $((width / 2)) $((height * 3 / 10)) 300
     sleep 2
   done
   fail "no entry called $1 in the share sheet"
-  adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -n 60
+  adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -n 60
+  adb shell input keyevent KEYCODE_BACK
   return 1
 }
 
@@ -96,7 +103,7 @@ wait_log "SHARETEST initial .*cold-hello" 60
 send_text warm-hello
 wait_log "SHARETEST received .*warm-hello" 30
 
-send_stream image/png "$image"
+send_media "$image"
 wait_log 'SHARETEST received .*"kind":"image"' 30
 
 send_stream image/png "file:///data/data/$package/files/probe-private.png"
@@ -128,7 +135,7 @@ fi
 
 adb shell am force-stop "$package"
 adb logcat -c
-send_stream image/png "$second"
+send_media "$second"
 wait_log 'SHARETEST initial .*"kind":"image"' 120
 
 if adb logcat -d | grep -E "FATAL EXCEPTION|SIGSEGV|panicked at" ; then fail "the app crashed"; fi
