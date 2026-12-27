@@ -42,6 +42,7 @@ use std::cell::RefCell;
 use objc2::{
     AnyThread, ClassType, DefinedClass, MainThreadOnly, Message, define_class,
     runtime::{AnyClass, ProtocolObject},
+    sel,
 };
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{
@@ -627,7 +628,7 @@ define_class!(
                 std::thread::sleep(std::time::Duration::from_secs(60));
                 fire_on_main(move |_| {
                     if let Some(delegate) = current_sheet().filter(|d| d.ivars().id == id) {
-                        delegate.shared();
+                        delegate.report(ShareResultStatus::Unavailable);
                     }
                 });
             });
@@ -650,7 +651,7 @@ define_class!(
         #[unsafe(method(sharingService:didShareItems:))]
         fn did_share(&self, service: &NSSharingService, _items: &NSArray) {
             self.ivars().chosen.replace(service.title().to_string());
-            self.shared();
+            self.report(ShareResultStatus::Success);
         }
 
         #[unsafe(method(sharingService:didFailToShareItems:error:))]
@@ -697,12 +698,9 @@ impl PickerDelegate {
         }
     }
 
-    fn shared(&self) {
+    fn report(&self, status: ShareResultStatus) {
         let raw = self.ivars().chosen.borrow().clone();
-        self.answer(Ok(ShareResult {
-            raw,
-            status: ShareResultStatus::Success,
-        }));
+        self.answer(Ok(ShareResult { raw, status }));
     }
 }
 
@@ -842,7 +840,10 @@ impl Backend for NativeBackend {
         fire_on_main(|_mtm| {
             let picker =
                 current_sheet().and_then(|delegate| delegate.ivars().picker.borrow().clone());
-            if let Some(picker) = picker {
+            // why: close exists from macOS 13.
+            if let Some(picker) = picker
+                && picker.respondsToSelector(sel!(close))
+            {
                 picker.close();
             }
         });
