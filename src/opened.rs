@@ -5,7 +5,10 @@ use std::{
     time::Duration,
 };
 
-use nsh_core::prelude::{Owner, access, next_open_files, next_open_text, spawn, timer};
+use nsh_core::{
+    element::access,
+    prelude::{Owner, next_open_files, next_open_text, spawn, timer},
+};
 
 use crate::{
     backend::MediaDone,

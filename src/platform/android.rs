@@ -1,6 +1,7 @@
 use std::{
     future::{Future, ready},
     path::PathBuf,
+    pin::Pin,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -360,6 +361,9 @@ fn chosen_sender<'a>(
     )
 }
 
+type Started =
+    Pin<Box<dyn Future<Output = Result<activity::ActivityResult, ActivityError>> + Send + 'static>>;
+
 struct Unpark(std::thread::Thread);
 
 impl Wake for Unpark {
@@ -429,7 +433,8 @@ fn run_share(params: &ShareParams, answer: &Answer, cancels: u64) -> Result<(), 
         set_type(env, &send, &mime)?;
         let sender = chosen_sender(env, answer.clone(), generation)?;
         let chooser = chooser(env, &send, title, &sender)?;
-        Ok(activity::start_for_result(env, &chooser))
+        let started: Started = Box::pin(activity::start_for_result(env, &chooser));
+        Ok(started)
     })?;
     match wait_for(started) {
         Ok(_) => {
