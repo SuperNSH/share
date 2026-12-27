@@ -317,6 +317,14 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: tests/device
         run: nsh test --target ios
+      - name: A packaged iOS app declares what can-receive reads
+        if: ${{ !cancelled() }}
+        working-directory: tests/device
+        run: |
+          nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/ios"
+          plist=("$RUNNER_TEMP"/ios/*.app/Info.plist)
+          plutil -extract CFBundleDocumentTypes xml1 -o - "${plist[0]}"
+          plutil -extract AppGroupId raw -o - "${plist[0]}"
 
   windows-screen:
     name: device (windows)

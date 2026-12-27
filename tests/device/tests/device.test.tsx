@@ -6,8 +6,8 @@ test("the platform bridge answers, shows its sheet and closes it on cancel", asy
   const app = await open("../App.tsx");
   await app.waitFor("text:ready", WAIT);
   expect(app.texts()).toContain("available true");
-  // why: NSH's macOS development host declares no document types in its Info.plist.
-  const receives = !app.texts().includes("os macos");
+  // why: `nsh test` builds its macOS and iOS hosts without nsh.json's `fileTypes` or `ios.infoPlist`.
+  const receives = !app.texts().some((text) => text === "os macos" || text === "os ios");
   expect(app.texts()).toContain(`can-receive ${receives}`);
   expect(app.texts()).toContain("initial []");
   await app.press("id:cancel");
