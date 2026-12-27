@@ -465,20 +465,21 @@ define_class!(
             _sheet: &UIActivityViewController,
         ) -> Option<Retained<LPLinkMetadata>> {
             let ivars = self.ivars();
-            if ivars.title.is_none() && ivars.thumbnail.is_none() {
-                return None;
-            }
-            // SAFETY: a new metadata object, filled before anything else sees it.
-            unsafe {
-                let metadata = LPLinkMetadata::new();
-                metadata.setTitle(ivars.title.as_deref());
-                if let Some(url) = ivars.thumbnail.as_deref() {
-                    let provider =
-                        NSItemProvider::initWithContentsOfURL(NSItemProvider::alloc(), Some(url));
-                    metadata.setImageProvider(provider.as_deref());
+            (ivars.title.is_some() || ivars.thumbnail.is_some()).then(|| {
+                // SAFETY: a new metadata object, filled before anything else sees it.
+                unsafe {
+                    let metadata = LPLinkMetadata::new();
+                    metadata.setTitle(ivars.title.as_deref());
+                    if let Some(url) = ivars.thumbnail.as_deref() {
+                        let provider = NSItemProvider::initWithContentsOfURL(
+                            NSItemProvider::alloc(),
+                            Some(url),
+                        );
+                        metadata.setImageProvider(provider.as_deref());
+                    }
+                    metadata
                 }
-                Some(metadata)
-            }
+            })
         }
     }
 );
@@ -500,8 +501,7 @@ fn describe_first_item(params: &ShareParams, items: &NSMutableArray) {
     // SAFETY: NSObject's init on an allocated instance with its ivars set cannot fail.
     let source: Retained<ItemSource> = unsafe { msg_send![super(source), init] };
     let _: &ProtocolObject<dyn UIActivityItemSource> = ProtocolObject::from_ref(&*source);
-    // SAFETY: the array takes any object, and index 0 exists because the list is not empty.
-    unsafe { items.replaceObjectAtIndex_withObject(0, &source) };
+    items.replaceObjectAtIndex_withObject(0, &source);
 }
 
 #[cfg(target_os = "ios")]
@@ -626,8 +626,7 @@ define_class!(
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(60));
                 fire_on_main(move |_| {
-                    let delegate = sheet_slot().clone();
-                    if let Some(delegate) = delegate.filter(|d| d.ivars().id == id) {
+                    if let Some(delegate) = current_sheet().filter(|d| d.ivars().id == id) {
                         delegate.shared();
                     }
                 });
@@ -676,15 +675,6 @@ fn failed_share(domain: &str, code: i64) -> Result<ShareResult, ShareError> {
     Err(ShareError::new(ErrorKind::Backend).with_status(code))
 }
 
-// SAFETY: AppKit calls the delegate only on the main thread, and this bridge touches its ivars
-// only there; other threads only move the reference.
-#[cfg(target_os = "macos")]
-unsafe impl Send for PickerDelegate {}
-
-// SAFETY: as above.
-#[cfg(target_os = "macos")]
-unsafe impl Sync for PickerDelegate {}
-
 #[cfg(target_os = "macos")]
 impl PickerDelegate {
     fn new(subject: Option<String>, done: ShareDone, mtm: MainThreadMarker) -> Retained<Self> {
@@ -717,11 +707,13 @@ impl PickerDelegate {
 }
 
 #[cfg(target_os = "macos")]
-static SHEET: Mutex<Option<Retained<PickerDelegate>>> = Mutex::new(None);
+thread_local! {
+    static SHEET: RefCell<Option<Retained<PickerDelegate>>> = const { RefCell::new(None) };
+}
 
 #[cfg(target_os = "macos")]
-fn sheet_slot() -> std::sync::MutexGuard<'static, Option<Retained<PickerDelegate>>> {
-    SHEET.lock().unwrap_or_else(PoisonError::into_inner)
+fn current_sheet() -> Option<Retained<PickerDelegate>> {
+    SHEET.with_borrow(Clone::clone)
 }
 
 #[cfg(target_os = "macos")]
@@ -749,8 +741,7 @@ fn describe_first_item(params: &ShareParams, items: &NSMutableArray) {
             None,
         )
     };
-    // SAFETY: the array takes any object, and index 0 exists because the list is not empty.
-    unsafe { items.replaceObjectAtIndex_withObject(0, &preview) };
+    items.replaceObjectAtIndex_withObject(0, &preview);
 }
 
 #[cfg(target_os = "macos")]
@@ -778,7 +769,7 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     delegate.ivars().picker.replace(Some(picker.clone()));
     // why: the chosen service reports to its delegate after the picker closes.
-    *sheet_slot() = Some(delegate);
+    SHEET.set(Some(delegate));
     let bounds = view.bounds();
     let flipped = view.isFlipped();
     let rect = mac_rect(
@@ -848,17 +839,13 @@ impl Backend for NativeBackend {
         #[cfg(target_os = "ios")]
         fire_on_main(dismiss_activity);
         #[cfg(target_os = "macos")]
-        {
-            let delegate = sheet_slot().clone();
-            if let Some(delegate) = delegate {
-                fire_on_main(move |_mtm| {
-                    let picker = delegate.ivars().picker.borrow().clone();
-                    if let Some(picker) = picker {
-                        picker.close();
-                    }
-                });
+        fire_on_main(|_mtm| {
+            let picker =
+                current_sheet().and_then(|delegate| delegate.ivars().picker.borrow().clone());
+            if let Some(picker) = picker {
+                picker.close();
             }
-        }
+        });
     }
 
     fn get_initial_media(&self) -> BackendFuture<'_, Result<Vec<SharedMedia>, ShareError>> {

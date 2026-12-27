@@ -89,10 +89,20 @@ media_image() {
   echo "content://media/external/images/media/$id"
 }
 
+cleanup() {
+  adb shell am force-stop "$package"
+  adb uninstall "$package" > /dev/null
+  adb shell content delete --uri content://media/external/images/media --where "\"_display_name LIKE 'supershare-probe-%'\""
+  adb shell rm -f /sdcard/ui.xml
+}
+trap cleanup EXIT
+
 adb install -r "$apk" || exit 1
-image=$(media_image probe.png)
-second=$(media_image second.png)
-adb logcat -G 16M
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+image=$(media_image supershare-probe-1.png)
+second=$(media_image supershare-probe-2.png)
+if [ "$(adb shell getprop ro.boot.qemu)" = 1 ]; then adb logcat -G 16M; fi
 adb logcat -c
 
 send_text cold-hello
