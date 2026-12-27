@@ -1,4 +1,4 @@
-#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::{
     collections::HashSet,
@@ -307,10 +307,10 @@ pub(crate) fn stage(
     for (index, file) in files.iter().enumerate() {
         let declared = file.mime_type.as_deref().and_then(valid_mime);
         let mut name = staged_name(&file.path, overrides.get(index).map(String::as_str));
-        if split_extension(&name).1.is_empty() {
-            if let Some(extension) = declared.and_then(extension_for) {
-                name = format!("{name}.{extension}");
-            }
+        if split_extension(&name).1.is_empty()
+            && let Some(extension) = declared.and_then(extension_for)
+        {
+            name = format!("{name}.{extension}");
         }
         let name = unique_name(name, &mut used);
         let path = folder.join(&name);

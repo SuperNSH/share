@@ -51,6 +51,7 @@ impl ShareParams {
             .find(|text| !text.is_empty())
     }
 
+    #[cfg(any(test, not(target_vendor = "apple")))]
     pub(crate) fn body(&self) -> Option<String> {
         let parts: Vec<&str> = [&self.text, &self.uri]
             .into_iter()
@@ -60,6 +61,7 @@ impl ShareParams {
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
+    #[cfg(any(target_vendor = "apple", target_os = "android", target_os = "windows"))]
     pub(crate) fn thumbnail_path(&self) -> Option<std::path::PathBuf> {
         let value = self.preview_thumbnail.as_deref()?;
         let path = std::path::PathBuf::from(value.strip_prefix("file://").unwrap_or(value));

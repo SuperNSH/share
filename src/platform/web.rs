@@ -21,9 +21,10 @@ const CACHE: &str = "nsh-share-target";
 const FOLDER: &str = "share-target-files/";
 const PENDING: &str = "share-target-files/pending.json";
 
+type Prepared = (String, String, Option<String>);
+
 thread_local! {
-    static PREPARED: RefCell<HashMap<(String, String, Option<String>), File>> =
-        RefCell::default();
+    static PREPARED: RefCell<HashMap<Prepared, File>> = RefCell::default();
 }
 
 fn has_share(navigator: &Navigator) -> bool {
