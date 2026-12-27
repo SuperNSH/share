@@ -46,8 +46,7 @@ const MUTABLE: i32 = 0x0200_0000;
 const FROM_HISTORY: i32 = 0x0010_0000;
 const GET_META_DATA: i32 = 128;
 
-/// `opened`: whether this backend also reads what the system opens the app with. The native
-/// module leaves that to TSX's `Application.on`, since NSH has one reader for each.
+// why: NSH has one reader each for opened files and text, and a newer call replaces it.
 pub(crate) struct NativeBackend {
     pub(crate) opened: bool,
 }
@@ -189,7 +188,6 @@ fn chooser<'a>(
     .l()
 }
 
-/// Puts the content URIs on the intent with the right to read them.
 fn attach(
     env: &mut JNIEnv<'_>,
     send: &JObject<'_>,
@@ -281,7 +279,6 @@ fn attach(
     Ok(mimes)
 }
 
-/// The intent sender through which the chooser says which app was picked.
 fn chosen_sender<'a>(
     env: &mut JNIEnv<'a>,
     answer: Answer,
@@ -436,7 +433,7 @@ fn run_share(params: &ShareParams, answer: &Answer, cancels: u64) -> Result<(), 
     })?;
     match wait_for(started) {
         Ok(_) => {
-            // The pick is broadcast apart from the chooser's own result and may trail it.
+            // why: the chooser broadcasts the pick apart from its own result, sometimes after it.
             if answer.pending() {
                 std::thread::sleep(Duration::from_secs(1));
             }
@@ -544,7 +541,6 @@ fn launch_intent(env: &mut JNIEnv<'_>) -> JniResult<Expected> {
     })
 }
 
-/// What the launching intent announces; the files themselves come from NSH.
 pub(crate) async fn launch_expectation() -> Expected {
     if !opened::running() {
         return Expected::Nothing;

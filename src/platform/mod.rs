@@ -28,13 +28,10 @@ pub(crate) fn default_backend() -> Arc<dyn Backend> {
     backend(true)
 }
 
-/// For the native module: receives only what a share extension or share target left, since
-/// TSX reads what the system opens the app with through `Application.on`.
 pub(crate) fn handoff_backend() -> Arc<dyn Backend> {
     backend(false)
 }
 
-/// What the launch of the app announces that it was opened with.
 pub(crate) async fn launch_expectation() -> Expected {
     #[cfg(target_os = "android")]
     return android::launch_expectation().await;

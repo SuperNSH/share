@@ -44,7 +44,6 @@ impl Default for ShareParams {
 }
 
 impl ShareParams {
-    /// The subject a mail takes: the subject, else the title. Empty ones do not count.
     pub(crate) fn subject_line(&self) -> Option<&str> {
         [&self.subject, &self.title]
             .into_iter()
@@ -52,7 +51,6 @@ impl ShareParams {
             .find(|text| !text.is_empty())
     }
 
-    /// The text and the link as one message, for a target that takes a single one.
     pub(crate) fn body(&self) -> Option<String> {
         let parts: Vec<&str> = [&self.text, &self.uri]
             .into_iter()
@@ -62,7 +60,6 @@ impl ShareParams {
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
-    /// A local picture for the sheet's header; anything else is ignored.
     pub(crate) fn thumbnail_path(&self) -> Option<std::path::PathBuf> {
         let value = self.preview_thumbnail.as_deref()?;
         let path = std::path::PathBuf::from(value.strip_prefix("file://").unwrap_or(value));

@@ -49,7 +49,6 @@ use crate::{
 
 const SHEET_BOUND: Duration = Duration::from_secs(600);
 
-/// `opened`: whether this backend also reads what the system opens the app with.
 pub(crate) struct NativeBackend {
     pub(crate) opened: bool,
 }
@@ -177,7 +176,6 @@ unsafe extern "system" fn first_visible(hwnd: HWND, found: LPARAM) -> BOOL {
     BOOL::from(!shown)
 }
 
-/// The window the sheet belongs to: ours in front, else a visible one of ours.
 fn own_window() -> Option<HWND> {
     // SAFETY: GetForegroundWindow only reads the window manager's state.
     let front = unsafe { GetForegroundWindow() };
@@ -221,8 +219,7 @@ unsafe extern "system" fn run_job(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Runs `job` on the thread that owns `hwnd`, which is where Windows wants its share UI
-/// asked for; `None` when that thread does not answer.
+// why: Windows wants its share UI asked for on the window's own thread.
 fn on_window_thread<R: Send + 'static>(
     hwnd: HWND,
     job: impl FnOnce() -> R + Send + 'static,
@@ -325,7 +322,6 @@ fn manager_for(
     Ok((interop, hwnd, manager))
 }
 
-/// Runs on the window's thread.
 fn show(window: usize, session: &Arc<Session>, content: Content) -> windows::core::Result<Tokens> {
     let (interop, hwnd, manager) = manager_for(window)?;
     let requested: TypedEventHandler<DataTransferManager, DataRequestedEventArgs> =
@@ -460,8 +456,6 @@ fn run_session(
     Ok(())
 }
 
-/// What another app's share handed over: copies of its files under safe names, then its link
-/// and text.
 fn read_package(view: &DataPackageView, folder: &Path) -> windows::core::Result<Vec<SharedMedia>> {
     let mut media = Vec::new();
     if view.Contains(&StandardDataFormats::StorageItems()?)? {
@@ -504,8 +498,7 @@ fn read_package(view: &DataPackageView, folder: &Path) -> windows::core::Result<
     Ok(media)
 }
 
-/// The items of the share that started this app as a Windows share target. Windows says so only
-/// to an app with a package identity, and once.
+// why: Windows reports a share activation only to an app with a package identity, and only once.
 fn share_activation() -> Vec<SharedMedia> {
     static TAKEN: OnceLock<()> = OnceLock::new();
     if TAKEN.set(()).is_err() {

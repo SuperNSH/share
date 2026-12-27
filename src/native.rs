@@ -131,12 +131,10 @@ impl NativeShare {
         share.prepare(&files).await.map_err(into_js)
     }
 
-    /// Resolves the waiting share as dismissed and closes its sheet where the platform can.
     pub fn cancel(&self) -> bool {
         self.share.cancel()
     }
 
-    /// Ends the waiting receive.
     pub fn stop(&self) -> bool {
         self.receive.stop()
     }
@@ -145,7 +143,6 @@ impl NativeShare {
         self.receive.reset();
     }
 
-    /// What the launch announces the app was opened with: `none`, `text` or `files`.
     pub async fn expects_share(this: Instance<Self>) -> Result<String, JsError> {
         let _ = this;
         Ok(crate::platform::launch_expectation()
@@ -154,7 +151,6 @@ impl NativeShare {
             .to_owned())
     }
 
-    /// The media items for files the system opened the app with.
     pub fn describe(&self, paths: Vec<String>) -> Vec<NativeSharedMedia> {
         paths
             .iter()

@@ -74,7 +74,6 @@ impl ReceiveSharingIntent {
             .clone()
     }
 
-    /// The native module's: it receives only share extension and share target items.
     pub(crate) fn handoff() -> Self {
         static HANDOFF: OnceLock<ReceiveSharingIntent> = OnceLock::new();
         HANDOFF
@@ -141,7 +140,6 @@ impl ReceiveSharingIntent {
         self.shared.backend.can_receive().await
     }
 
-    /// Ends the waiting `receive` with a backend error. `false` when nothing was waiting.
     pub fn stop(&self) -> bool {
         let sender = {
             let mut gate = self.shared.gate();
@@ -159,7 +157,6 @@ impl ReceiveSharingIntent {
         true
     }
 
-    /// Forgets the initial media, here and in the platform.
     pub fn reset(&self) {
         self.shared.backend.reset();
         *self.shared.initial() = Some(Vec::new());

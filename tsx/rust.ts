@@ -117,7 +117,6 @@ class RustBackend implements ShareBackend {
     this.native.reset();
   }
 
-  /** What a share extension left comes through the native module, into the same queue. */
   private pullHandoff(opened: OpenedInbox): void {
     if (pulling) return;
     pulling = true;

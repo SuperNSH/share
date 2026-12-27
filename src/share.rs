@@ -117,8 +117,6 @@ impl Share {
         answer.unwrap_or_else(|_| Err(ShareError::new(ErrorKind::Backend)))
     }
 
-    /// Resolves the share that is waiting as `dismissed` and closes its sheet where the
-    /// platform can. `false` when nothing was waiting.
     pub fn cancel(&self) -> bool {
         let sender = {
             let mut gate = self.shared.gate();
@@ -139,8 +137,6 @@ impl Share {
         true
     }
 
-    /// Fetches the files ahead of a share. Only the web needs it: a browser opens its sheet
-    /// only right after a tap.
     pub async fn prepare(&self, files: &[ShareFile]) -> Result<(), ShareError> {
         validate_files(files)?;
         self.shared.backend.prepare(files).await

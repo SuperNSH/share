@@ -32,7 +32,6 @@ const PORTAL_BOUND: Duration = Duration::from_secs(60);
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
-/// `opened`: whether this backend also reads what the system opens the app with.
 pub(crate) struct NativeBackend {
     pub(crate) opened: bool,
 }
@@ -92,8 +91,7 @@ fn composed(raw: String) -> Result<ShareResult, ShareError> {
     })
 }
 
-/// Starts the program that hands a message to the mail client, and reports its failure. One
-/// that is still running after `bound` is the mail client itself.
+// why: xdg-open may stay running for as long as the mail client it started.
 fn wait_for_opener(
     command: &mut Command,
     raw: String,
@@ -122,7 +120,6 @@ fn wait_for_opener(
     Ok(())
 }
 
-/// Asks the desktop's mail portal for a new message; its answer code, as the portal gives it.
 async fn portal_email(
     subject: Option<String>,
     body: Option<String>,
@@ -186,7 +183,6 @@ fn xdg_email(params: &ShareParams, attachments: &[PathBuf]) -> Command {
     command
 }
 
-/// Files go to the mail portal as attachments, else to `xdg-email`.
 fn compose(params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
     if !params.mail_to_fallback_enabled {
         return Err(ShareError::new(ErrorKind::NotAvailable));
@@ -246,7 +242,6 @@ fn send_mail(params: &ShareParams, done: ShareDone) {
         Ok(Ok(code)) => done(Err(
             ShareError::new(ErrorKind::Backend).with_status(i64::from(code))
         )),
-        // No portal: the older tool can attach files too.
         _ if in_path("xdg-email") => {
             let done = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
             let again = std::sync::Arc::clone(&done);

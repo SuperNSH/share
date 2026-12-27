@@ -1,5 +1,3 @@
-//! What the system opens the app with, which NSH hands over as files and text.
-
 #![allow(dead_code)]
 
 use std::{
@@ -19,7 +17,6 @@ use crate::{
 
 pub(crate) static INBOX: Inbox = Inbox::new();
 
-/// Whether an NSH engine runs here, which is what can hand items over.
 pub(crate) fn running() -> bool {
     access().is_some()
 }
@@ -32,8 +29,7 @@ impl Drop for Watching {
     }
 }
 
-/// Reads for as long as the engine runs: NSH has one waiter for each, so the waiting call is
-/// never dropped, and what nobody asked for yet waits in the inbox.
+// why: NSH has one reader each for opened files and text, and a newer call replaces it.
 pub(crate) fn watch() {
     static FILES: AtomicBool = AtomicBool::new(false);
     static TEXT: AtomicBool = AtomicBool::new(false);
@@ -82,7 +78,6 @@ pub(crate) fn stop() {
     }
 }
 
-/// What the app was opened with, once it has all arrived.
 pub(crate) async fn initial(expected: Expected) -> Vec<SharedMedia> {
     if running() {
         watch();

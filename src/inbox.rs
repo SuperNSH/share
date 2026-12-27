@@ -16,7 +16,6 @@ const MAX_PENDING: usize = 64;
 const QUIET: Duration = Duration::from_millis(300);
 const LONGEST: Duration = Duration::from_secs(10);
 
-/// What the launch of the app announces, so the first read waits for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum Expected {
     #[default]
@@ -39,7 +38,6 @@ fn is_text(item: &SharedMedia) -> bool {
     matches!(item.kind, SharedMediaType::Text | SharedMediaType::Url)
 }
 
-/// Items that arrived and the one call waiting for the next of them.
 pub(crate) struct Inbox {
     state: Mutex<State>,
 }
@@ -106,8 +104,6 @@ impl Inbox {
         self.lock().queue.drain(..).collect()
     }
 
-    /// Whether the launch's items are all here: what was announced arrived and nothing more
-    /// came for a moment, or it has been too long.
     pub(crate) fn settled(&self, expected: Expected, quiet: Duration, waited: Duration) -> bool {
         let state = self.lock();
         let here = match expected {
@@ -118,13 +114,11 @@ impl Inbox {
         (quiet >= QUIET && here) || waited >= LONGEST
     }
 
-    /// How many items ever arrived, to tell when a burst has ended.
     pub(crate) fn arrived(&self) -> u64 {
         self.lock().arrived
     }
 }
 
-/// The text that came with files becomes their message, as one share is one thing.
 pub(crate) fn combine(items: Vec<SharedMedia>) -> Vec<SharedMedia> {
     let is_text =
         |item: &SharedMedia| matches!(item.kind, SharedMediaType::Text | SharedMediaType::Url);

@@ -68,7 +68,6 @@ const TYPES: &[(&str, &str)] = &[
     ("apk", "application/vnd.android.package-archive"),
 ];
 
-/// A name is data from elsewhere: only its last segment is kept, so it can never leave a folder.
 pub(crate) fn safe_file_name(candidate: &str, fallback: &str) -> String {
     [candidate, fallback]
         .into_iter()
@@ -137,7 +136,6 @@ pub(crate) fn staged_name(path: &str, override_name: Option<&str>) -> String {
     }
 }
 
-/// Keeps the extension last: a second `photo.png` is `photo-2.png`.
 pub(crate) fn unique_name(name: String, used: &mut HashSet<String>) -> String {
     let (stem, extension) = split_extension(&name);
     let mut candidate = name.clone();
@@ -166,7 +164,6 @@ pub(crate) fn extension_for(mime: &str) -> Option<&'static str> {
         .map(|(extension, _)| *extension)
 }
 
-/// A MIME type from a caller or another app, only when it has the shape of one.
 pub(crate) fn valid_mime(mime: &str) -> Option<&str> {
     let token = |part: &str| {
         !part.is_empty()
@@ -178,7 +175,6 @@ pub(crate) fn valid_mime(mime: &str) -> Option<&str> {
     (mime.len() <= 127 && token(kind) && token(subtype)).then_some(mime)
 }
 
-/// One type that covers every file: the type itself, `image/*`, or `*/*`.
 pub(crate) fn common_type(mimes: &[Option<String>]) -> String {
     let mut known = mimes
         .iter()
@@ -249,8 +245,7 @@ pub(crate) struct Staged {
     pub mime_type: Option<String>,
 }
 
-/// A new folder under `root` for one share, deleting all but the last few: the app a share
-/// went to may still be reading them after the sheet closes.
+// why: the app a share went to may still be reading the files after the sheet closes.
 pub(crate) fn stage_folder(root: &Path) -> std::io::Result<PathBuf> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     std::fs::create_dir_all(root)?;
@@ -289,8 +284,7 @@ fn stage_error(error: std::io::Error) -> ShareError {
     ShareError::new(ErrorKind::Backend).with_status(status)
 }
 
-/// Where one app keeps its staged copies: the temporary folder is shared by every app of a user
-/// on some systems.
+// why: on some systems every app of a user shares the temporary folder.
 pub(crate) fn staging_root(base: &Path) -> PathBuf {
     let app = std::env::current_exe()
         .ok()
@@ -302,7 +296,6 @@ pub(crate) fn staging_root(base: &Path) -> PathBuf {
     base.join(format!("nsh-share-{}", safe_file_name(&app, "app")))
 }
 
-/// Copies the files into a new folder under `root`, each under a safe and unique name.
 pub(crate) fn stage(
     root: &Path,
     files: &[ShareFile],
