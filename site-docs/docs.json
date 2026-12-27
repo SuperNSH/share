@@ -1,0 +1,112 @@
+{
+  "$schema": "https://supernsh.dev/schemas/site-docs.v1.json",
+  "slug": "share",
+  "name": "nsh-share",
+  "shortName": "Share",
+  "tagline": "Share text, links and files from Native Shell Rust and TSX apps, and receive shares on iOS and Android.",
+  "surface": "Rust + TSX",
+  "install": {
+    "tsx": "nsh add nsh-share",
+    "rust": "cargo add nsh-share"
+  },
+  "targets": [
+    "macOS",
+    "iOS",
+    "Android",
+    "Windows",
+    "Linux",
+    "Web"
+  ],
+  "features": [
+    {
+      "title": "Text, links and files",
+      "body": "share, shareUri and shareFiles use the platform share sheet. Linux has none and opens a mailto link."
+    },
+    {
+      "title": "Dismissal is a result",
+      "body": "A share answers success, dismissed or unavailable. Android and Linux cannot report which, and answer unavailable."
+    },
+    {
+      "title": "Inbound shares on iOS and Android",
+      "body": "getInitialMedia reads what launched the app and receive waits for the next item. Your app supplies the share extension or intent filters."
+    },
+    {
+      "title": "One at a time",
+      "body": "A second share or a second receive wait fails with ERR_SHARE_IN_PROGRESS."
+    },
+    {
+      "title": "Test doubles included",
+      "body": "TSX ships memoryBackend at nsh-share/memory, and the crate exports FakeBackend."
+    }
+  ],
+  "examples": [
+    {
+      "label": "TSX",
+      "file": "snippets/hero.tsx",
+      "displayFile": "src/screens/share.tsx",
+      "lang": "typescript"
+    },
+    {
+      "label": "Rust",
+      "file": "snippets/hero.rs",
+      "displayFile": "src/share/send.rs",
+      "lang": "rust"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Getting Started",
+      "tab": "get-started",
+      "items": [
+        {
+          "slug": "overview",
+          "file": "overview.md",
+          "title": "Overview & Installation",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Guides",
+      "tab": "guides",
+      "items": [
+        {
+          "slug": "guides/sharing",
+          "file": "guides/sharing.md",
+          "title": "Sharing Content & Files",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/receiving",
+          "file": "guides/receiving.md",
+          "title": "Receiving Shares",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "tab": "examples",
+      "items": [
+        {
+          "slug": "examples/basic",
+          "file": "examples/basic.md",
+          "title": "Share a Link",
+          "lang": "tsx"
+        }
+      ]
+    },
+    {
+      "label": "API Reference",
+      "tab": "api",
+      "items": [
+        {
+          "slug": "api/rust-and-tsx",
+          "file": "api/rust-and-tsx.md",
+          "title": "Rust & TSX API",
+          "lang": "both"
+        }
+      ]
+    }
+  ]
+}
