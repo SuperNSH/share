@@ -788,8 +788,35 @@ mod tests {
         assert_eq!(staged_name("/", None), "shared");
         let mut used = HashSet::new();
         assert_eq!(unique_name("a.png".to_owned(), &mut used), "a.png");
-        assert_eq!(unique_name("a.png".to_owned(), &mut used), "a.png-2");
+        assert_eq!(unique_name("a.png".to_owned(), &mut used), "a-2.png");
         assert_eq!(unique_name("b.png".to_owned(), &mut used), "b.png");
+    }
+
+    #[test]
+    fn an_override_cannot_leave_the_staging_folder() {
+        for bad in ["../../escape.txt", "/etc/escape.txt", "a/b/escape.txt"] {
+            assert_eq!(
+                staged_name("/a/b/photo.png", Some(bad)),
+                "escape.txt",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_subject_wins_over_the_title_and_an_empty_one_is_skipped() {
+        let both = ShareParams {
+            title: Some("Title".to_owned()),
+            subject: Some("Subject".to_owned()),
+            ..ShareParams::default()
+        };
+        assert_eq!(share_subject(&both).as_deref(), Some("Subject"));
+        let empty_title = ShareParams {
+            title: Some(String::new()),
+            subject: Some("Subject".to_owned()),
+            ..ShareParams::default()
+        };
+        assert_eq!(share_subject(&empty_title).as_deref(), Some("Subject"));
     }
 
     #[test]

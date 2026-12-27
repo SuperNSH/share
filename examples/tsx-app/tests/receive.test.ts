@@ -58,6 +58,16 @@ test("reset_clears_initial_media", async () => {
   expect(await waiting).toEqual(image("/cache/inbox/late.png"));
 });
 
+test("reset reaches the backend, so a second listener sees nothing old", async () => {
+  const backend = memoryBackend({ initialMedia: [image("/cache/inbox/old.png")] });
+  const first = new ReceiveSharingIntent({ backend });
+  expect((await first.getInitialMedia()).length).toBe(1);
+
+  first.reset();
+  const second = new ReceiveSharingIntent({ backend });
+  expect(await second.getInitialMedia()).toEqual([]);
+});
+
 test("a media error reaches the caller with its code", async () => {
   const backend = memoryBackend();
   const intent = new ReceiveSharingIntent({ backend });

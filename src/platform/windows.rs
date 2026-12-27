@@ -367,6 +367,31 @@ mod tests {
     }
 
     #[test]
+    fn a_files_only_share_still_has_the_title_windows_requires() {
+        let params = ShareParams {
+            files: vec![ShareFile {
+                path: "C:\\temp\\photo.png".into(),
+                mime_type: None,
+            }],
+            ..ShareParams::default()
+        };
+        assert_eq!(
+            sheet_from_params(&params).title.as_deref(),
+            Some("photo.png")
+        );
+    }
+
+    #[test]
+    fn relative_and_forward_slash_paths_open() {
+        let _com = super::ComGuard::new_multithreaded();
+        let manifest = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
+        for path in ["Cargo.toml".to_owned(), format!("{manifest}/Cargo.toml")] {
+            let opened = super::stage_files(std::slice::from_ref(&path));
+            assert_eq!(opened.map(|items| items.len()).ok(), Some(1), "{path}");
+        }
+    }
+
+    #[test]
     fn sheet_ignores_blank_fields() {
         let params = ShareParams {
             title: Some(String::new()),
