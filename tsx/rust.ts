@@ -49,7 +49,6 @@ const applicationEvents: OpenedSource = {
 };
 
 let inbox: OpenedInbox | null = null;
-let pulling = false;
 
 function openedInbox(native: NativeShare): OpenedInbox | null {
   if (platform.os === "web") return null;
@@ -103,8 +102,7 @@ class RustBackend implements ShareBackend {
       );
       return;
     }
-    opened.wait(done);
-    if (opened.waiting()) this.pullHandoff(opened);
+    opened.listen(async () => (await this.native.receive()) as SharedMedia, done);
   }
 
   stopListen(): void {
@@ -115,22 +113,6 @@ class RustBackend implements ShareBackend {
   reset(): void {
     inbox?.clear();
     this.native.reset();
-  }
-
-  private pullHandoff(opened: OpenedInbox): void {
-    if (pulling) return;
-    pulling = true;
-    this.native.receive().then(
-      (media) => {
-        pulling = false;
-        opened.push([media as SharedMedia]);
-      },
-      (error: unknown) => {
-        pulling = false;
-        const failure = asShareError(error);
-        if (failure.code !== "ERR_SHARE_NOT_AVAILABLE") opened.fail(failure);
-      },
-    );
   }
 
   private async settle<T>(operation: () => Promise<T>): Promise<T> {

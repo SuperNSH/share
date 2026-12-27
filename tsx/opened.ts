@@ -1,5 +1,5 @@
 import type { Result2 } from "./backend";
-import type { ShareError } from "./errors";
+import { asShareError, shareError, type ShareError } from "./errors";
 import type { SharedMedia } from "./options";
 
 export interface OpenedSource {
@@ -39,6 +39,8 @@ export class OpenedInbox {
   private waiter: Done | null = null;
   private arrived = 0;
   private watching = false;
+  private pulling = false;
+  private stopped = false;
 
   constructor(
     private readonly source: OpenedSource,
@@ -80,12 +82,44 @@ export class OpenedInbox {
     waiter?.({ ok: false, error });
   }
 
+  listen(pull: () => Promise<SharedMedia>, done: Done): void {
+    if (this.waiter !== null) {
+      done({ ok: false, error: shareError("ERR_SHARE_IN_PROGRESS") });
+      return;
+    }
+    this.wait(done);
+    if (this.waiter !== null) this.pull(pull);
+  }
+
   stop(): void {
     this.waiter = null;
+    if (this.pulling) this.stopped = true;
   }
 
   clear(): void {
     this.queue = [];
+  }
+
+  private pull(pull: () => Promise<SharedMedia>): void {
+    if (this.pulling) return;
+    this.pulling = true;
+    pull().then(
+      (media) => {
+        this.pulling = false;
+        this.stopped = false;
+        this.push([media]);
+      },
+      (error: unknown) => {
+        this.pulling = false;
+        if (this.stopped) {
+          this.stopped = false;
+          if (this.waiter !== null) this.pull(pull);
+          return;
+        }
+        const failure = asShareError(error);
+        if (failure.code !== "ERR_SHARE_NOT_AVAILABLE") this.fail(failure);
+      },
+    );
   }
 
   async initial(expected: Expected): Promise<SharedMedia[]> {

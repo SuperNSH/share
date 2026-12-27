@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { OpenedInbox, ReceiveSharingIntent, memoryBackend, type SharedMedia } from "nsh-share";
+import { OpenedInbox, ReceiveSharingIntent, memoryBackend, shareError, type SharedMedia } from "nsh-share";
 
 async function delivered(): Promise<void> {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
@@ -122,6 +122,45 @@ function openedInbox() {
   inbox.watch();
   return { inbox, files: (paths: string[]) => files(paths), text: (value: string) => text(value, "") };
 }
+
+function nativeReceives() {
+  const calls: { resolve: (media: SharedMedia) => void; reject: (error: unknown) => void }[] = [];
+  const pull = () => new Promise<SharedMedia>((resolve, reject) => calls.push({ resolve, reject }));
+  return { calls, pull };
+}
+
+test("a receive after stop is not ended by the stopped native call", async () => {
+  const { inbox } = openedInbox();
+  const native = nativeReceives();
+  const answers: unknown[] = [];
+  inbox.listen(native.pull, () => {});
+  inbox.stop();
+  inbox.listen(native.pull, (result) => answers.push(result));
+
+  native.calls[0]!.reject(shareError("ERR_SHARE_BACKEND"));
+  await delivered();
+  expect(answers).toEqual([]);
+  expect(native.calls.length).toBe(2);
+
+  native.calls[1]!.resolve(image("/c/next.png"));
+  await delivered();
+  expect(answers).toEqual([{ ok: true, value: image("/c/next.png") }]);
+});
+
+test("a second listener is refused and the first keeps waiting", async () => {
+  const opened = openedInbox();
+  const native = nativeReceives();
+  const first: unknown[] = [];
+  const second: unknown[] = [];
+  opened.inbox.listen(native.pull, (result) => first.push(result));
+  opened.inbox.listen(native.pull, (result) => second.push(result.ok ? result.value : result.error.code));
+  expect(second).toEqual(["ERR_SHARE_IN_PROGRESS"]);
+  expect(first).toEqual([]);
+
+  native.calls[0]!.resolve(image("/c/first.png"));
+  await delivered();
+  expect(first).toEqual([{ ok: true, value: image("/c/first.png") }]);
+});
 
 test("the first read waits for the files a launch announced, with the text as their message", async () => {
   const opened = openedInbox();
