@@ -193,7 +193,11 @@ fn validate_files(files: &[ShareFile]) -> Result<(), ShareError> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !std::path::Path::new(&file.path).exists() {
+            let path = std::path::Path::new(&file.path);
+            if path.is_dir() {
+                return Err(ShareError::new(ErrorKind::InvalidArgument));
+            }
+            if !path.exists() {
                 return Err(ShareError::new(ErrorKind::FileNotFound));
             }
         }
@@ -388,6 +392,24 @@ mod tests {
             let error = share.share(params).await.unwrap_err();
             assert_eq!(error.kind(), ErrorKind::FileNotFound);
             assert_eq!(error.code(), "ERR_SHARE_FILE_NOT_FOUND");
+            assert_eq!(fake.shares_started(), 0);
+        });
+    }
+
+    #[test]
+    fn a_folder_is_refused_without_a_sheet() {
+        let fake = FakeBackend::new();
+        let share = Share::with_backend(Arc::new(fake.clone()));
+        run(async {
+            let params = ShareParams {
+                files: vec![ShareFile {
+                    path: std::env::temp_dir().to_string_lossy().into_owned(),
+                    mime_type: None,
+                }],
+                ..ShareParams::default()
+            };
+            let error = share.share(params).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument);
             assert_eq!(fake.shares_started(), 0);
         });
     }
