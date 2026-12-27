@@ -35,4 +35,20 @@ store.save([file])
 store.save([ShareStore.text("https://nsh.dev")!])
 defaults.synchronize()
 check((defaults.array(forKey: "ShareKey") ?? []).count == 2, "unread items are kept")
+let pruneSuite = "dev.supernsh.share.prune-test"
+let pruneDefaults = UserDefaults(suiteName: pruneSuite)!
+pruneDefaults.removePersistentDomain(forName: pruneSuite)
+let pruneStore = ShareStore(defaults: pruneDefaults, folder: folder.appendingPathComponent("Pruned", isDirectory: true))
+let unreadFile = pruneStore.file(at: source, suggested: "unread.png", type: nil)!
+let readFile = pruneStore.file(at: source, suggested: "read.png", type: nil)!
+let old = Date(timeIntervalSinceNow: -2 * 86_400)
+for entry in [unreadFile, readFile] {
+    let own = URL(fileURLWithPath: entry["path"] as! String).deletingLastPathComponent()
+    try FileManager.default.setAttributes([.creationDate: old], ofItemAtPath: own.path)
+}
+pruneStore.save([unreadFile])
+pruneStore.save([ShareStore.text("later")!])
+check(FileManager.default.fileExists(atPath: unreadFile["path"] as! String), "an unread file outlives a day")
+check(!FileManager.default.fileExists(atPath: readFile["path"] as! String), "a read file is pruned after a day")
+pruneDefaults.removePersistentDomain(forName: pruneSuite)
 print("ok")

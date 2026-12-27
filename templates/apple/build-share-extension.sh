@@ -17,9 +17,9 @@ done
 [[ $name != *[\<\>\&]* ]] || { echo "the name cannot hold < > or &" >&2; exit 2; }
 
 case $target in
-  ios) sdk=iphoneos triple=arm64-apple-ios15.0 platform=iPhoneOS ;;
-  ios-simulator) sdk=iphonesimulator triple=$arch-apple-ios15.0-simulator platform=iPhoneSimulator ;;
-  macos) sdk=macosx triple=$arch-apple-macos12.0 platform=MacOSX ;;
+  ios) sdk=iphoneos triple=arm64-apple-ios15.0 platform=iPhoneOS minimum=MinimumOSVersion version=15.0 ;;
+  ios-simulator) sdk=iphonesimulator triple=$arch-apple-ios15.0-simulator platform=iPhoneSimulator minimum=MinimumOSVersion version=15.0 ;;
+  macos) sdk=macosx triple=$arch-apple-macos12.0 platform=MacOSX minimum=LSMinimumSystemVersion version=12.0 ;;
   *) echo "unknown target: $target" >&2; exit 2 ;;
 esac
 
@@ -51,6 +51,7 @@ cat >"$contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
+  <key>$minimum</key><string>$version</string>
   <key>CFBundleSupportedPlatforms</key><array><string>$platform</string></array>
   <key>AppGroupId</key><string>$group</string>
   <key>NSExtension</key>

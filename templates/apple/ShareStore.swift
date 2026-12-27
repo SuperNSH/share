@@ -59,17 +59,22 @@ struct ShareStore {
 
     func save(_ entries: [[String: Any]]) {
         if entries.isEmpty { return }
-        prune()
         let unread = defaults.array(forKey: "ShareKey") as? [[String: Any]] ?? []
-        defaults.set(Array((unread + entries).suffix(ShareStore.most)), forKey: "ShareKey")
+        let kept = Array((unread + entries).suffix(ShareStore.most))
+        prune(keeping: kept)
+        defaults.set(kept, forKey: "ShareKey")
         defaults.synchronize()
     }
 
-    private func prune() {
+    private func prune(keeping entries: [[String: Any]]) {
+        let named = Set(entries.compactMap { entry in
+            (entry["path"] as? String).map { URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent }
+        })
         let day = Date(timeIntervalSinceNow: -86_400)
         let keys: [URLResourceKey] = [.creationDateKey]
         let old = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
-        for entry in old where ((try? entry.resourceValues(forKeys: Set(keys)))?.creationDate ?? day) < day {
+        for entry in old where !named.contains(entry.lastPathComponent)
+            && ((try? entry.resourceValues(forKeys: Set(keys)))?.creationDate ?? day) < day {
             try? FileManager.default.removeItem(at: entry)
         }
     }
