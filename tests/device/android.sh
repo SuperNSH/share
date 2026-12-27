@@ -81,27 +81,34 @@ tap_text() {
 }
 
 media_image() {
-  local name=$1 id
+  local name=$1 path=/sdcard/Pictures/$1 id="" i
   echo "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" | base64 -d > "/tmp/$name"
-  adb shell content insert --uri content://media/external/images/media --bind _display_name:s:"$name" --bind mime_type:s:image/png > /dev/null
-  id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep "_display_name=$name" | head -n 1 | grep -oE '_id=[0-9]+' | cut -d= -f2)
-  adb shell "content write --uri content://media/external/images/media/$id" < "/tmp/$name"
-  echo "content://media/external/images/media/$id"
+  adb push "/tmp/$name" "$path" > /dev/null || return 1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$path" > /dev/null
+  for ((i = 0; i < 30; i++)); do
+    id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name:_size | grep -E "_display_name=$name, _size=[1-9]" | head -n 1 | grep -oE '_id=[0-9]+' | cut -d= -f2)
+    if [ -n "$id" ]; then
+      echo "content://media/external/images/media/$id"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 cleanup() {
   adb shell am force-stop "$package"
   adb uninstall "$package" > /dev/null
   adb shell content delete --uri content://media/external/images/media --where "\"_display_name LIKE 'supershare-probe-%'\""
-  adb shell rm -f /sdcard/ui.xml
+  adb shell rm -f /sdcard/ui.xml "/sdcard/Pictures/supershare-probe-*.png"
 }
 trap cleanup EXIT
 
 adb install -r "$apk" || exit 1
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-image=$(media_image supershare-probe-1.png)
-second=$(media_image supershare-probe-2.png)
+image=$(media_image supershare-probe-1.png) || { echo "::error::the first test image did not reach the media store"; exit 1; }
+second=$(media_image supershare-probe-2.png) || { echo "::error::the second test image did not reach the media store"; exit 1; }
 if [ "$(adb shell getprop ro.boot.qemu)" = 1 ]; then adb logcat -G 16M; fi
 adb logcat -c
 
