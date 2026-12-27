@@ -51,7 +51,8 @@ if ($LASTEXITCODE -ne 0) { throw "signtool failed: $LASTEXITCODE" }
 
 Add-AppxPackage -Path $shared
 try {
-    $installed = Get-AppxPackageManifest (Get-AppxPackage -Name 'SuperNSH.ShareTargetTest')
+    $name = (Get-AppxPackage -Name 'SuperNSH.ShareTargetTest').PackageFullName
+    $installed = Get-AppxPackageManifest -Package $name
     $categories = $installed.Package.Applications.Application.Extensions.Extension.Category
     if ($categories -notcontains 'windows.shareTarget') { throw "no share target: $categories" }
     Write-Output 'Windows registered the share target'

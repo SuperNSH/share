@@ -44,6 +44,7 @@ impl Default for ShareParams {
 }
 
 impl ShareParams {
+    #[cfg(any(test, not(target_os = "windows")))]
     pub(crate) fn subject_line(&self) -> Option<&str> {
         [&self.subject, &self.title]
             .into_iter()
@@ -51,7 +52,7 @@ impl ShareParams {
             .find(|text| !text.is_empty())
     }
 
-    #[cfg(any(test, not(target_vendor = "apple")))]
+    #[cfg(any(test, not(any(target_vendor = "apple", target_os = "windows"))))]
     pub(crate) fn body(&self) -> Option<String> {
         let parts: Vec<&str> = [&self.text, &self.uri]
             .into_iter()

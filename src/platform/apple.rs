@@ -9,7 +9,7 @@ use std::{
 
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
-use objc2_foundation::{NSArray, NSBundle, NSFileManager, NSMutableArray, NSString, NSURL};
+use objc2_foundation::{NSArray, NSBundle, NSMutableArray, NSString, NSURL};
 
 #[cfg(any(target_os = "ios", target_os = "macos", test))]
 use objc2_foundation::{NSData, NSDictionary, NSJSONReadingOptions, NSJSONSerialization, NSNumber};
