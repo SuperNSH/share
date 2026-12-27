@@ -536,7 +536,7 @@ impl Backend for NativeBackend {
     }
 
     fn can_receive(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
-        Box::pin(std::future::ready(Ok(self.opened && opened::running())))
+        Box::pin(std::future::ready(Ok(!self.opened || opened::running())))
     }
 
     fn start_share(&self, params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
@@ -817,6 +817,12 @@ mod tests {
         assert_eq!(media[1].kind, SharedMediaType::Url);
         assert_eq!(media[2].path, "caption");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_typescript_reader_on_windows_can_receive() {
+        let backend = NativeBackend { opened: false };
+        assert!(run(backend.can_receive()).unwrap());
     }
 
     #[test]

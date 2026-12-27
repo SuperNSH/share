@@ -269,7 +269,7 @@ impl Backend for NativeBackend {
     }
 
     fn can_receive(&self) -> BackendFuture<'_, Result<bool, ShareError>> {
-        Box::pin(ready(Ok(self.opened && opened::running())))
+        Box::pin(ready(Ok(!self.opened || opened::running())))
     }
 
     fn start_share(&self, params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
@@ -462,6 +462,12 @@ mod tests {
             assert_eq!(error.kind(), ErrorKind::NotAvailable);
             assert!(received.try_recv().is_err());
         }
+    }
+
+    #[test]
+    fn the_typescript_reader_on_linux_can_receive() {
+        let backend = NativeBackend { opened: false };
+        assert!(run(backend.can_receive()).unwrap());
     }
 
     #[test]

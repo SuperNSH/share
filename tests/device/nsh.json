@@ -12,7 +12,10 @@
     }
   ],
   "ios": {
-    "infoPlist": { "NSPhotoLibraryAddUsageDescription": "Saves shared images to your library." }
+    "infoPlist": {
+      "NSPhotoLibraryAddUsageDescription": "Saves shared images to your library.",
+      "AppGroupId": "group.dev.supernsh.share.device"
+    }
   },
   "dependencies": {
     "nsh-share": { "path": "../.." }
