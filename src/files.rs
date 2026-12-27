@@ -245,10 +245,18 @@ pub(crate) struct Staged {
     pub mime_type: Option<String>,
 }
 
+fn private_folder(path: &Path, parents: bool) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(parents);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
 // why: the app a share went to may still be reading the files after the sheet closes.
 pub(crate) fn stage_folder(root: &Path) -> std::io::Result<PathBuf> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    std::fs::create_dir_all(root)?;
+    private_folder(root, true)?;
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|since| since.as_millis())
@@ -259,7 +267,7 @@ pub(crate) fn stage_folder(root: &Path) -> std::io::Result<PathBuf> {
         NEXT.fetch_add(1, Ordering::Relaxed) % 1_000_000
     );
     let folder = root.join(&name);
-    std::fs::create_dir(&folder)?;
+    private_folder(&folder, false)?;
     let mut older: Vec<PathBuf> = std::fs::read_dir(root)?
         .filter_map(Result::ok)
         .filter(|entry| {

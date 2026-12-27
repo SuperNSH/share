@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     env,
+    ffi::OsString,
     fs::File,
     future::ready,
     os::{fd::OwnedFd, unix::fs::PermissionsExt},
@@ -195,13 +196,32 @@ fn compose(params: &ShareParams, done: ShareDone) -> Result<(), ShareError> {
         .map_err(|_| ShareError::new(ErrorKind::Backend))
 }
 
+// why: every user of a Linux machine shares the temporary folder.
+fn private_base(
+    runtime: Option<OsString>,
+    cache: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    let absolute = |value: Option<OsString>| value.map(PathBuf::from).filter(|p| p.is_absolute());
+    absolute(runtime)
+        .filter(|folder| folder.is_dir())
+        .or_else(|| absolute(cache))
+        .or_else(|| absolute(home).map(|home| home.join(".cache")))
+}
+
 fn attachment_paths(params: &ShareParams) -> Result<Vec<PathBuf>, ShareError> {
     let renamed = params
         .file_name_overrides
         .iter()
         .any(|name| !name.is_empty());
     if renamed {
-        let root = files::staging_root(&env::temp_dir());
+        let base = private_base(
+            env::var_os("XDG_RUNTIME_DIR"),
+            env::var_os("XDG_CACHE_HOME"),
+            env::var_os("HOME"),
+        )
+        .ok_or_else(|| ShareError::new(ErrorKind::Backend))?;
+        let root = files::staging_root(&base);
         let (_, staged) = files::stage(&root, &params.files, &params.file_name_overrides)?;
         return Ok(staged.into_iter().map(|file| file.path).collect());
     }
@@ -322,7 +342,7 @@ mod tests {
         collections::HashMap,
         future::Future,
         io::Read,
-        os::fd::AsFd,
+        os::{fd::AsFd, unix::fs::PermissionsExt},
         process::Command,
         sync::{Arc, Mutex, mpsc},
         time::Duration,
@@ -330,7 +350,7 @@ mod tests {
 
     use super::{
         Backend, ErrorKind, NativeBackend, ShareDone, ShareError, ShareParams, ShareResultStatus,
-        compose, in_path, mailto_url, percent_encode,
+        attachment_paths, compose, in_path, mailto_url, percent_encode, private_base,
     };
     use crate::{options::ShareFile, share::ShareResult};
 
@@ -630,6 +650,49 @@ mod tests {
             drop(service);
         }
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn renamed_attachments_are_copied_where_only_the_user_can_read() {
+        let source = std::env::temp_dir().join(format!("nsh-share-own-{}", std::process::id()));
+        std::fs::write(&source, "secret").unwrap();
+        let params = ShareParams {
+            files: vec![ShareFile {
+                path: source.to_string_lossy().into_owned(),
+                mime_type: None,
+            }],
+            file_name_overrides: vec!["renamed.txt".into()],
+            ..ShareParams::default()
+        };
+        let paths = attachment_paths(&params).unwrap();
+        let folder = paths[0].parent().unwrap();
+        let root = folder.parent().unwrap();
+        assert_ne!(root.parent(), Some(std::env::temp_dir().as_path()));
+        for private in [folder, root] {
+            let mode = private.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{private:?} {mode:o}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+        std::fs::remove_file(source).unwrap();
+    }
+
+    #[test]
+    fn the_copies_never_fall_back_to_the_shared_temporary_folder() {
+        let runtime = std::env::temp_dir();
+        let value = |text: &str| Some(std::ffi::OsString::from(text));
+        assert_eq!(
+            private_base(Some(runtime.clone().into()), value("/c"), value("/h")),
+            Some(runtime)
+        );
+        assert_eq!(
+            private_base(value("relative"), value("/c"), value("/h")),
+            Some("/c".into())
+        );
+        assert_eq!(
+            private_base(value("/nsh-share-missing"), value(""), value("/h")),
+            Some("/h/.cache".into())
+        );
+        assert_eq!(private_base(None, None, None), None);
     }
 
     #[test]
