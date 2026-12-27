@@ -1,6 +1,8 @@
 mod backend;
 mod error;
 mod fake;
+mod files;
+mod inbox;
 mod native;
 mod options;
 mod platform;
