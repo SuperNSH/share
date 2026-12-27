@@ -422,7 +422,7 @@ mod tests {
             let params = ShareParams {
                 text: Some("Look".to_owned()),
                 files: vec![ShareFile {
-                    path: std::env::temp_dir().to_string_lossy().into_owned(),
+                    path: real_file(),
                     mime_type: Some("image/png".to_owned()),
                 }],
                 ..ShareParams::default()
@@ -630,7 +630,7 @@ mod tests {
                     share
                         .share_files(
                             vec![ShareFile {
-                                path: std::env::temp_dir().to_string_lossy().into_owned(),
+                                path: real_file(),
                                 mime_type: None,
                             }],
                             Some("A file".to_owned()),
@@ -674,6 +674,10 @@ mod tests {
                 "ERR_SHARE_BACKEND"
             );
         });
+    }
+
+    fn real_file() -> String {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").to_owned()
     }
 
     fn text_params(text: &str) -> ShareParams {
