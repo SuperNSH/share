@@ -77,6 +77,22 @@ jobs:
       - name: Attach files through a mail portal
         if: runner.os == 'Linux'
         run: dbus-run-session -- cargo test -p nsh-share --all-features --lib mail_portal -- --ignored
+      - name: What the share extension writes is what the app reads
+        if: runner.os == 'macOS'
+        run: |
+          xcrun swiftc -swift-version 5 -o "$RUNNER_TEMP/handoff" templates/apple/ShareStore.swift tests/templates/handoff/main.swift
+          "$RUNNER_TEMP/handoff"
+          cargo test -p nsh-share --all-features --lib share_extension_wrote -- --ignored
+      - name: Build the share extension for every Apple target
+        if: runner.os == 'macOS'
+        run: |
+          for target in ios ios-simulator macos; do
+            templates/apple/build-share-extension.sh "$target" dev.supernsh.share.demo "$RUNNER_TEMP/$target"
+          done
+      - name: Add a share target to an MSIX package and install it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tests/templates/share-target.ps1
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
@@ -182,6 +198,8 @@ jobs:
         run: |
           (cd examples/demo && nsh check)
           (cd tests/device && nsh check)
+      - name: Test the web share target
+        run: node --test tests/templates/web.test.mjs
 
   web:
     name: test (web, headless Chrome)
@@ -213,7 +231,11 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The demo builds for the web
         working-directory: examples/demo
-        run: nsh package App.tsx --target web --app-version 0.1.0 --build 1 --out "$RUNNER_TEMP/web"
+        run: |
+          nsh package App.tsx --target web --app-version 0.1.0 --build 1 --out "$RUNNER_TEMP/web"
+          manifest="$(find "$RUNNER_TEMP/web" -name manifest.webmanifest)"
+          node ../../templates/web/add-share-target.mjs "$(dirname "$manifest")"
+          grep -q share-target-register.js "$(dirname "$manifest")/index.html"
 
   android:
     name: device (android ${{ matrix.api-level }} emulator)

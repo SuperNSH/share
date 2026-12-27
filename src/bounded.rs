@@ -2,11 +2,8 @@ use std::time::Duration;
 
 use crate::backend::ShareDone;
 
-/// Longer than anyone keeps a share sheet open on purpose.
 pub(crate) const LONGEST_SHARE: Duration = Duration::from_secs(600);
 
-/// A share that the system never answers resolves as `unavailable` after `limit`, and one whose
-/// backend drops `done` fails.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn bounded(done: ShareDone, limit: Duration) -> ShareDone {
     use std::sync::{Arc, Mutex, PoisonError, mpsc};

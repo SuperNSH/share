@@ -67,7 +67,6 @@ use crate::{
     opened::{self, INBOX},
 };
 
-/// `opened`: whether this backend also reads what the system opens the app with.
 pub(crate) struct NativeBackend {
     pub(crate) opened: bool,
 }
@@ -110,7 +109,6 @@ fn source_rect(origin: Rect, bounds: Rect) -> Rect {
     }
 }
 
-/// `origin` counts from the view's top left; AppKit counts from the bottom unless it is flipped.
 #[cfg(any(target_os = "macos", test))]
 fn mac_rect(origin: Option<Rect>, bounds: Rect, flipped: bool) -> Rect {
     let rect = source_rect(origin.unwrap_or_default(), bounds);
@@ -182,8 +180,7 @@ const MEDIA_KEY: &str = "ShareKey";
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 const MESSAGE_KEY: &str = "ShareMessageKey";
 
-/// What a share extension left: an array of dictionaries, or the JSON bytes of one, which is
-/// what `receive_sharing_intent` extensions write. `None` keeps an unreadable payload in place.
+// why: receive_sharing_intent extensions write the array as JSON bytes.
 #[cfg(any(target_os = "ios", target_os = "macos", test))]
 fn handoff_media(raw: &AnyObject, message: Option<&str>) -> Option<Vec<SharedMedia>> {
     let parsed;
@@ -284,9 +281,13 @@ fn handoff_defaults() -> Option<Retained<NSUserDefaults>> {
 
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn read_handoff() -> Vec<SharedMedia> {
-    let Some(defaults) = handoff_defaults() else {
-        return Vec::new();
-    };
+    handoff_defaults()
+        .map(|defaults| take_handoff(&defaults))
+        .unwrap_or_default()
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn take_handoff(defaults: &NSUserDefaults) -> Vec<SharedMedia> {
     let Some(raw) = defaults.objectForKey(&NSString::from_str(MEDIA_KEY)) else {
         return Vec::new();
     };
@@ -307,7 +308,6 @@ fn watch_activation() {
     WATCHING.call_once(|| {
         let block: RcBlock<dyn Fn(std::ptr::NonNull<NSNotification>)> =
             RcBlock::new(move |_note: std::ptr::NonNull<NSNotification>| {
-                // Read only for a waiting caller: unread items stay saved in the group.
                 if let Some(waiter) = INBOX.take_waiter() {
                     INBOX.push(read_handoff());
                     let _ = INBOX.wait(waiter);
@@ -425,7 +425,6 @@ struct SourceIvars {
     thumbnail: Option<Retained<NSURL>>,
 }
 
-// Wraps one item so the sheet learns the subject and what to show in its header.
 #[cfg(target_os = "ios")]
 define_class!(
     #[unsafe(super(NSObject))]
@@ -623,7 +622,6 @@ define_class!(
                 return;
             };
             self.ivars().chosen.replace(service.title().to_string());
-            // A service that never reports back must not leave the call waiting.
             let id = self.ivars().id;
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(60));
@@ -666,7 +664,7 @@ define_class!(
     }
 );
 
-/// NSCocoaErrorDomain 3072 is NSUserCancelledError: the user closed the service's own window.
+// why: NSCocoaErrorDomain 3072 is NSUserCancelledError.
 #[cfg(any(target_os = "macos", test))]
 fn failed_share(domain: &str, code: i64) -> Result<ShareResult, ShareError> {
     if domain == "NSCocoaErrorDomain" && code == 3072 {
@@ -779,7 +777,7 @@ fn present(params: &ShareParams, staged: &[PathBuf], done: ShareDone, mtm: MainT
     };
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     delegate.ivars().picker.replace(Some(picker.clone()));
-    // Kept until the next share: the chosen service reports to it after the picker closes.
+    // why: the chosen service reports to its delegate after the picker closes.
     *sheet_slot() = Some(delegate);
     let bounds = view.bounds();
     let flipped = view.isFlipped();
@@ -813,7 +811,6 @@ fn start_sheet(params: ShareParams, done: ShareDone) -> Result<(), ShareError> {
     std::thread::Builder::new()
         .spawn(move || match stage(&params) {
             Ok(staged) => fire_on_main(move |mtm| {
-                // Cancelled while the files were copied: show nothing.
                 if CANCELS.load(Ordering::SeqCst) == cancels {
                     present(&params, &staged, done, mtm);
                 }
@@ -959,6 +956,27 @@ mod tests {
         assert_eq!(mac_rect(origin, view, false).y, 540.0);
         assert_eq!(mac_rect(origin, view, true).y, 20.0);
         assert_eq!(mac_rect(None, view, false).y, mac_rect(None, view, true).y);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "reads what tests/templates/handoff wrote: see ci.yml"]
+    fn what_the_share_extension_wrote_is_read_once() {
+        let suite = NSString::from_str("dev.supernsh.share.handoff-test");
+        let defaults = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&suite))
+            .expect("the suite");
+        let media = take_handoff(&defaults);
+        assert_eq!(media.len(), 2);
+        assert_eq!(media[0].kind, SharedMediaType::Image);
+        assert_eq!(media[0].mime_type.as_deref(), Some("image/png"));
+        assert!(
+            media[0].path.ends_with("/My photo.png"),
+            "{}",
+            media[0].path
+        );
+        assert_eq!(media[1].kind, SharedMediaType::Url);
+        assert_eq!(media[1].path, "https://nsh.dev");
+        assert!(take_handoff(&defaults).is_empty());
     }
 
     #[test]
