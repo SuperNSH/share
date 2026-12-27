@@ -190,9 +190,10 @@ jobs:
       - name: Check, build and test the TSX example
         working-directory: examples/tsx-app
         run: |
+          set -o pipefail
           nsh check
           nsh build 2>&1 | tee build.log
-          ! grep -i warn build.log | grep -v 'without a doc comment'
+          if grep -i warn build.log | grep -v 'without a doc comment'; then exit 1; fi
           nsh test
       - name: Check the demo and the device app
         run: |
