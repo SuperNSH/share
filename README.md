@@ -49,7 +49,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-nsh-share = "0.5"
+nsh-share = "0.6"
 ```
 
 ```rust
