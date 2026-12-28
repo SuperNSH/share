@@ -13,3 +13,4 @@ export {
   type SharedMediaType,
 } from "./options";
 export { rustBackend } from "./rust";
+export { OpenedInbox, type Expected, type OpenedSource } from "./opened";

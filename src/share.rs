@@ -4,6 +4,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     backend::{Backend, ShareDone},
+    bounded::{LONGEST_SHARE, bounded},
     error::{ErrorKind, ShareError},
     options::{Rect, ShareFile, ShareParams},
 };
@@ -97,6 +98,7 @@ impl Share {
         };
         let shared = Arc::clone(&self.shared);
         let done: ShareDone = Box::new(move |answer| answered(&shared, generation, answer));
+        let done = bounded(done, LONGEST_SHARE);
         if let Err(error) = self.shared.backend.start_share(&params, done) {
             let mut gate = self.shared.gate();
             if matches!(&gate.waiting, Some((id, _)) if *id == generation) {
@@ -113,6 +115,31 @@ impl Share {
         let answer = receiver.await;
         owner.armed = false;
         answer.unwrap_or_else(|_| Err(ShareError::new(ErrorKind::Backend)))
+    }
+
+    pub fn cancel(&self) -> bool {
+        let sender = {
+            let mut gate = self.shared.gate();
+            let waiting = gate.waiting.take();
+            if waiting.is_some() {
+                gate.busy = false;
+            }
+            waiting.map(|(_, sender)| sender)
+        };
+        let Some(sender) = sender else {
+            return false;
+        };
+        self.shared.backend.cancel_share();
+        let _ = sender.send(Ok(ShareResult {
+            raw: String::new(),
+            status: ShareResultStatus::Dismissed,
+        }));
+        true
+    }
+
+    pub async fn prepare(&self, files: &[ShareFile]) -> Result<(), ShareError> {
+        validate_files(files)?;
+        self.shared.backend.prepare(files).await
     }
 
     pub async fn share_uri(
@@ -156,13 +183,21 @@ fn validate(params: &ShareParams) -> Result<(), ShareError> {
     if !has_text && !has_uri && params.files.is_empty() {
         return Err(ShareError::new(ErrorKind::InvalidArgument));
     }
-    for file in &params.files {
+    validate_files(&params.files)
+}
+
+fn validate_files(files: &[ShareFile]) -> Result<(), ShareError> {
+    for file in files {
         if file.path.contains("://") || file.path.starts_with("file:") {
             return Err(ShareError::new(ErrorKind::InvalidArgument));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !std::path::Path::new(&file.path).exists() {
+            let path = std::path::Path::new(&file.path);
+            if path.is_dir() {
+                return Err(ShareError::new(ErrorKind::InvalidArgument));
+            }
+            if !path.exists() {
                 return Err(ShareError::new(ErrorKind::FileNotFound));
             }
         }
@@ -208,6 +243,49 @@ impl Drop for Owner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_resolves_the_waiting_share_as_dismissed_and_frees_the_sheet() {
+        let fake = FakeBackend::new();
+        let share = Share::with_backend(Arc::new(fake.clone()));
+        run(async {
+            assert!(!share.cancel());
+            let params = ShareParams {
+                text: Some("Hello".to_owned()),
+                ..ShareParams::default()
+            };
+            let first = start_share(&share, &fake, params.clone()).await;
+            assert!(share.cancel());
+            assert_eq!(first.await.unwrap(), dismissed());
+            assert_eq!(fake.cancels(), 1);
+            let second = tokio::spawn({
+                let share = share.clone();
+                async move { share.share(params).await }
+            });
+            settle(|| fake.shares_started() == 2).await;
+            fake.deliver_share(dismissed());
+            assert_eq!(second.await.unwrap(), dismissed());
+        });
+    }
+
+    #[test]
+    fn prepare_refuses_what_a_share_would_refuse() {
+        let share = Share::with_backend(Arc::new(FakeBackend::new()));
+        run(async {
+            let file = |path: &str| ShareFile {
+                path: path.to_owned(),
+                mime_type: None,
+            };
+            let error = share
+                .prepare(&[file("content://media/1")])
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+            let error = share.prepare(&[file("/no/such/file")]).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::FileNotFound);
+            share.prepare(&[file("Cargo.toml")]).await.unwrap();
+        });
+    }
 
     use std::{
         future::{Future, ready},
@@ -319,6 +397,24 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_is_refused_without_a_sheet() {
+        let fake = FakeBackend::new();
+        let share = Share::with_backend(Arc::new(fake.clone()));
+        run(async {
+            let params = ShareParams {
+                files: vec![ShareFile {
+                    path: std::env::temp_dir().to_string_lossy().into_owned(),
+                    mime_type: None,
+                }],
+                ..ShareParams::default()
+            };
+            let error = share.share(params).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+            assert_eq!(fake.shares_started(), 0);
+        });
+    }
+
+    #[test]
     fn an_existing_file_reaches_the_backend() {
         let fake = FakeBackend::new();
         let share = Share::with_backend(Arc::new(fake.clone()));
@@ -326,7 +422,7 @@ mod tests {
             let params = ShareParams {
                 text: Some("Look".to_owned()),
                 files: vec![ShareFile {
-                    path: std::env::temp_dir().to_string_lossy().into_owned(),
+                    path: real_file(),
                     mime_type: Some("image/png".to_owned()),
                 }],
                 ..ShareParams::default()
@@ -534,7 +630,7 @@ mod tests {
                     share
                         .share_files(
                             vec![ShareFile {
-                                path: std::env::temp_dir().to_string_lossy().into_owned(),
+                                path: real_file(),
                                 mime_type: None,
                             }],
                             Some("A file".to_owned()),
@@ -578,6 +674,10 @@ mod tests {
                 "ERR_SHARE_BACKEND"
             );
         });
+    }
+
+    fn real_file() -> String {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").to_owned()
     }
 
     fn text_params(text: &str) -> ShareParams {

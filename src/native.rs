@@ -1,6 +1,8 @@
 use nsh_core::prelude::*;
 
-use crate::{ReceiveSharingIntent, Rect, Share, ShareError, ShareFile, ShareParams, SharedMedia};
+use crate::{
+    ReceiveSharingIntent, Rect, Share, ShareError, ShareFile, ShareParams, SharedMedia, files,
+};
 
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeShareParams {
@@ -57,7 +59,7 @@ impl NativeShare {
     pub fn new() -> NativeShare {
         NativeShare {
             share: Share::new(),
-            receive: ReceiveSharingIntent::new(),
+            receive: ReceiveSharingIntent::handoff(),
         }
     }
 
@@ -118,8 +120,42 @@ impl NativeShare {
         Ok(native_media(media))
     }
 
+    pub async fn can_receive(this: Instance<Self>) -> Result<bool, JsError> {
+        let receive = this.with(|native| native.receive.clone());
+        receive.can_receive().await.map_err(into_js)
+    }
+
+    pub async fn prepare(this: Instance<Self>, files: Vec<NativeShareFile>) -> Result<(), JsError> {
+        let share = this.with(|native| native.share.clone());
+        let files: Vec<ShareFile> = files.into_iter().map(share_file).collect();
+        share.prepare(&files).await.map_err(into_js)
+    }
+
+    pub fn cancel(&self) -> bool {
+        self.share.cancel()
+    }
+
+    pub fn stop(&self) -> bool {
+        self.receive.stop()
+    }
+
     pub fn reset(&self) {
         self.receive.reset();
+    }
+
+    pub async fn expects_share(this: Instance<Self>) -> Result<String, JsError> {
+        let _ = this;
+        Ok(crate::platform::launch_expectation()
+            .await
+            .as_str()
+            .to_owned())
+    }
+
+    pub fn describe(&self, paths: Vec<String>) -> Vec<NativeSharedMedia> {
+        paths
+            .iter()
+            .map(|path| native_media(files::describe_file(path)))
+            .collect()
     }
 }
 

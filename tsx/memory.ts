@@ -1,6 +1,6 @@
 import type { Result2, ShareBackend } from "./backend";
 import { shareError, type ShareError, type ShareErrorCode } from "./errors";
-import type { ShareParams, ShareResult, SharedMedia } from "./options";
+import type { ShareFile, ShareParams, ShareResult, SharedMedia } from "./options";
 
 export interface MemoryShareConfig {
   available?: boolean;
@@ -18,6 +18,7 @@ export interface MemoryShare extends ShareBackend {
   cancels(): number;
   listensStarted(): number;
   lastParams(): ShareParams | undefined;
+  prepared(): ShareFile[];
   setAvailable(value: boolean): void;
   setCanReceive(value: boolean): void;
 }
@@ -33,6 +34,7 @@ export function memoryBackend(config: MemoryShareConfig = {}): MemoryShare {
   let cancels = 0;
   let listens = 0;
   let last: ShareParams | undefined;
+  let prepared: ShareFile[] = [];
 
   return {
     isAvailable: async () => available,
@@ -56,7 +58,15 @@ export function memoryBackend(config: MemoryShareConfig = {}): MemoryShare {
       waitingMedia = done;
     },
     stopListen: () => {
+      waitingMedia = null;
     },
+    prepare: async (files) => {
+      prepared = [...prepared, ...files];
+    },
+    reset: () => {
+      initial = [];
+    },
+    prepared: () => [...prepared],
     failNextShare: (code) => {
       nextStartError = code;
     },

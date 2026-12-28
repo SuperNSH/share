@@ -1,0 +1,24 @@
+{
+  "name": "SupershareProbe",
+  "id": "dev.supernsh.share.device",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": { "fs": { "read": ["${dataDir}"], "write": ["${dataDir}"] } },
+  "fileTypes": [
+    {
+      "name": "Probe",
+      "extensions": ["txt", "png"],
+      "mimeTypes": ["text/plain", "image/png"]
+    }
+  ],
+  "ios": {
+    "infoPlist": {
+      "NSPhotoLibraryAddUsageDescription": "Saves shared images to your library.",
+      "AppGroupId": "group.dev.supernsh.share.device"
+    }
+  },
+  "dependencies": {
+    "nsh-share": { "path": "../.." }
+  }
+}

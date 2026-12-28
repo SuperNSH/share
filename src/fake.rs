@@ -152,4 +152,8 @@ impl Backend for FakeBackend {
     }
 
     fn stop_listen(&self) {}
+
+    fn reset(&self) {
+        self.lock().initial_media.clear();
+    }
 }

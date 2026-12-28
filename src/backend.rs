@@ -1,6 +1,11 @@
 use std::{future::Future, pin::Pin};
 
-use crate::{error::ShareError, options::ShareParams, receive::SharedMedia, share::ShareResult};
+use crate::{
+    error::ShareError,
+    options::{ShareFile, ShareParams},
+    receive::SharedMedia,
+    share::ShareResult,
+};
 
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
@@ -22,4 +27,11 @@ pub trait Backend: Send + Sync {
     fn start_listen(&self, done: MediaDone) -> Result<(), ShareError>;
 
     fn stop_listen(&self);
+
+    fn prepare<'a>(&'a self, files: &'a [ShareFile]) -> BackendFuture<'a, Result<(), ShareError>> {
+        let _ = files;
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn reset(&self) {}
 }

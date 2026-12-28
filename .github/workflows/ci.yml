@@ -74,6 +74,25 @@ jobs:
       - run: cargo clippy -p nsh-share --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test -p nsh-share --all-features --no-fail-fast
+      - name: Attach files through a mail portal
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- cargo test -p nsh-share --all-features --lib mail_portal -- --ignored
+      - name: What the share extension writes is what the app reads
+        if: runner.os == 'macOS'
+        run: |
+          xcrun swiftc -swift-version 5 -o "$RUNNER_TEMP/handoff" templates/apple/ShareStore.swift tests/templates/handoff/main.swift
+          "$RUNNER_TEMP/handoff"
+          cargo test -p nsh-share --all-features --lib share_extension_wrote -- --ignored
+      - name: Build the share extension for every Apple target
+        if: runner.os == 'macOS'
+        run: |
+          for target in ios ios-simulator macos; do
+            templates/apple/build-share-extension.sh "$target" dev.supernsh.share.demo "$RUNNER_TEMP/$target"
+          done
+      - name: Add a share target to an MSIX package and install it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tests/templates/share-target.ps1
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
@@ -171,13 +190,169 @@ jobs:
       - name: Check, build and test the TSX example
         working-directory: examples/tsx-app
         run: |
+          set -o pipefail
           nsh check
           nsh build 2>&1 | tee build.log
-          ! grep -i warn build.log | grep -v 'without a doc comment'
+          if grep -i warn build.log | grep -v 'without a doc comment'; then exit 1; fi
           nsh test
-      - name: Check the demo
+      - name: Check the demo and the device app
+        run: |
+          (cd examples/demo && nsh check)
+          (cd tests/device && nsh check)
+      - name: Test the web share target
+        run: node --test tests/templates/web.test.mjs
+
+  web:
+    name: test (web, headless Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Find the wasm-bindgen version the tests resolve to
+        id: wasm-bindgen
+        run: |
+          version="$(cargo metadata --format-version 1 | jq -er '[.packages[] | select(.name == "wasm-bindgen") | .version] | first')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+      - name: Test in headless Chrome
+        run: |
+          export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+          export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
+          cargo test --target wasm32-unknown-unknown --test web
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The demo builds for the web
         working-directory: examples/demo
-        run: nsh check
+        run: |
+          nsh package App.tsx --target web --app-version 0.1.0 --build 1 --out "$RUNNER_TEMP/web"
+          manifest="$(find "$RUNNER_TEMP/web" -name manifest.webmanifest)"
+          node ../../templates/web/add-share-target.mjs "$(dirname "$manifest")"
+          grep -q share-target-register.js "$(dirname "$manifest")/index.html"
+
+  android:
+    name: device (android ${{ matrix.api-level }} emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [30, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: device-android
+          cache-key-prefix: kache-device-android
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Package the device app
+        working-directory: tests/device
+        run: nsh package App.tsx --target android --abi x86_64 --app-version 0.1.0 --build 1 --out "$RUNNER_TEMP/out"
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Share and receive on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 900
+          disable-animations: true
+          script: bash tests/device/android.sh "$RUNNER_TEMP"/out/*.apk
+
+  # why: free Macs are scarce, so macOS and the iOS simulator share one.
+  apple:
+    name: device (macos, ios simulator)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios-sim
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: device-apple
+          cache-key-prefix: kache-device-apple
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: The share sheet on macOS
+        working-directory: tests/device
+        run: nsh test --target macos
+      - name: The share sheet on the iOS simulator
+        if: ${{ !cancelled() }}
+        working-directory: tests/device
+        run: nsh test --target ios
+      - name: A packaged iOS app declares what can-receive reads
+        if: ${{ !cancelled() }}
+        working-directory: tests/device
+        run: |
+          nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/ios"
+          plist=("$RUNNER_TEMP"/ios/*.app/Info.plist)
+          plutil -extract CFBundleDocumentTypes xml1 -o - "${plist[0]}"
+          plutil -extract AppGroupId raw -o - "${plist[0]}"
+
+  windows-screen:
+    name: device (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - name: Install NSH
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: device-windows
+          cache-key-prefix: kache-device-windows
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: The share sheet on Windows
+        working-directory: tests/device
+        run: nsh test --target windows
 
   demo:
     name: demo (${{ matrix.name }})
@@ -282,7 +457,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, web, android, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -338,7 +513,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, web, android, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -6,7 +6,7 @@ import type { SharedMedia } from "./options";
 export class ReceiveSharingIntent {
   private readonly backend: ShareBackend;
   private stored: SharedMedia[] | null = null;
-  private listening = false;
+  private pending: ((result: Result2<SharedMedia, ShareError>) => void) | null = null;
 
   constructor(options: { backend?: ShareBackend } = {}) {
     this.backend = options.backend ?? rustBackend();
@@ -18,17 +18,17 @@ export class ReceiveSharingIntent {
   }
 
   receive(): Promise<SharedMedia> {
-    if (this.listening) return Promise.reject(shareError("ERR_SHARE_IN_PROGRESS"));
-    this.listening = true;
+    if (this.pending !== null) return Promise.reject(shareError("ERR_SHARE_IN_PROGRESS"));
     return new Promise<SharedMedia>((resolve, reject) => {
       let settled = false;
       const done = (result: Result2<SharedMedia, ShareError>) => {
         if (settled) return;
         settled = true;
-        this.listening = false;
+        this.pending = null;
         if (result.ok) resolve(result.value);
         else reject(asShareError(result.error));
       };
+      this.pending = done;
       try {
         this.backend.startListen(done);
       } catch (error: unknown) {
@@ -37,7 +37,20 @@ export class ReceiveSharingIntent {
     });
   }
 
+  canReceive(): Promise<boolean> {
+    return this.backend.canReceive();
+  }
+
+  stop(): boolean {
+    const done = this.pending;
+    if (done === null) return false;
+    done({ ok: false, error: shareError("ERR_SHARE_BACKEND") });
+    this.backend.stopListen();
+    return true;
+  }
+
   reset(): void {
+    this.backend.reset?.();
     this.stored = [];
   }
 }
