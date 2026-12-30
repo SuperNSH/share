@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.1] - 2026-12-30
+
+- Require NSH 0.12.0.
+
 ## [0.6.0] - 2026-12-28
 
 - **Breaking:** the subject wins over the title, empty values are ignored, and Android, Windows, Linux mail and web mail send the text and the link together.
