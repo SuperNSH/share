@@ -26,7 +26,7 @@ Read from the cloned repos' own manifests and LICENSE files on 2026-11-09. No re
 | `share_plus_platform_interface` | 7.2.0 (`pubspec.yaml`) | BSD 3-Clause |
 | `receive_sharing_intent` | 1.9.0 (`pubspec.yaml`) | Apache-2.0 |
 | `react-native-share` | 12.3.1 (`package.json`) | MIT |
-| `nsh` (v0.11.1 release) | `nsh-core` 0.11.1 from crates.io; the CLI is NSH 0.11.1 | Apache-2.0 |
+| `nsh` (v0.11.1 release) | `nsh-core` 0.12.0 from crates.io; the CLI is NSH 0.12.0 | Apache-2.0 |
 | `biometrics` (sibling repo; house style for these docs) | — | MIT |
 
 All five reference URLs in `.zcode/step0-refs.sh` cloned successfully on 2026-11-09 — `fluttercommunity/plus_plugins`, `KasemJaffer/receive_sharing_intent`, `react-native-share/react-native-share`, `longbridge/nsh`, `SuperNSH/biometrics` — so no canonical-repo substitution was needed.
